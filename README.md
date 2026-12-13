@@ -1,6 +1,6 @@
 # meme_ Stickers
 
-**Convierte un tablero de Pinterest en carpetas de stickers de WhatsApp, desde el móvil y sin apps intermediarias.**
+**Convierte un tablero de Pinterest en carpetas de stickers de WhatsApp, y enlaces de Twitter/X o GIF en stickers animados, desde el móvil y sin apps intermediarias.**
 
 Trabajo de **Musse** creado para **Z** · firmado por **Z**.
 
@@ -22,6 +22,8 @@ Tenía un tablero de Pinterest lleno de memes de reacción y quería usarlos com
 - **Cargar muchos más pines cuando tú lo pidas**: fila inferior muy compacta con contador, barrita de progreso y botones `+50` y `Todo`. Pagina el tablero entero de 50 en 50, con cancelación, deduplicación y caché local: lo cargado queda guardado en el móvil y la siguiente vez solo pide lo nuevo.
 - **Globo flotante de WhatsApp** a la derecha, con el número de stickers seleccionados. Al pulsarlo sube el panel **«Crear nueva carpeta»**: pones el nombre y se crea el paquete.
 - **Exportación directa a WhatsApp** por la vía oficial de Android (ContentProvider + intent `ENABLE_STICKER_PACK`): cada carpeta lleva de 3 a 30 stickers en WebP 512×512 transparente y menos de 100 KB, con su icono tray 96×96. WhatsApp te pide confirmar la adición, como siempre.
+- **Modo GIF** (v1.1.0): el globo de modo encima del de WhatsApp alterna entre stickers y GIF. En modo GIF pegas un enlace —un post de **Twitter/X con GIF/vídeo**, un `.gif`, un `.mp4` o un `.webm`— o compartes el enlace a la app desde X, y se convierte en el móvil a sticker animado y queda guardado en tu biblioteca GIF local. La rejilla los muestra animados, con su duración, y se seleccionan igual que los stickers. Pulsación larga para borrar un GIF de la biblioteca.
+- **Carpetas animadas**: WhatsApp no mezcla estáticos y animados, así que las carpetas de GIF van separadas (WebP animado 512×512, máx. 500 KB y 10 s por sticker, tray estático). La conversión usa una escalera adaptativa de fps/calidad/tamaño hasta cumplir el límite, sin librerías nativas: cada frame se codifica como WebP estático con Android y un muxer propio en Java (`WebpMuxer.java`) los envuelve como WebP animado. El decodificador GIF también es propio (`GifDecoder.java`).
 - **Arranque rápido**: los 25 pines más recientes llegan por el RSS público del tablero. Si Pinterest corta la paginación sin sesión, la app ofrece conectar tu cuenta de Pinterest una vez dentro de la propia app (WebView; solo quedan las cookies de sesión en tu móvil, sin guardar credenciales).
 
 ## Instalar
@@ -52,6 +54,7 @@ Todo lo importante está en un solo sitio o en archivos sueltos y obvios. Desglo
 |---|---|---|
 | Nombre en el launcher | `AndroidManifest.xml`, atributo `android:label="meme_ Stickers"` en `<application>` | Cambia el texto entre comillas. |
 | Nombre propuesto al crear una carpeta | `src/es/z/memestickers/Config.java`, constante `DEFAULT_PACK_NAME` | Por defecto se compone como `BOARD_SLUG + " de " + PUBLISHER`; pon el texto que quieras. |
+| Nombre propuesto al crear una carpeta animada | `Config.java`, constante `DEFAULT_GIF_PACK_NAME` | Por defecto `BOARD_SLUG + " GIF de " + PUBLISHER`. |
 | Autor que WhatsApp muestra en cada carpeta | `Config.java`, constante `PUBLISHER` | Cambia `"Z"` por tu firma. |
 
 Aviso: cambiar el **paquete** (`package="es.z.memestickers"` en `AndroidManifest.xml`, la carpeta `src/es/z/memestickers/` y las authorities del provider, ver apartado d) crea una app distinta para Android: se instalará al lado de la anterior y WhatsApp tratará sus carpetas como paquetes nuevos. Si solo quieres otro nombre visible, toca solo el `android:label`.
@@ -90,6 +93,8 @@ Requisitos: el tablero debe ser **público**. Los 25 recientes llegan sin sesió
 ## Limitaciones honestas
 
 - La paginación más allá de los 25 pines recientes usa una vía **no oficial** de la web de Pinterest: puede cambiar o bloquearse en cualquier momento. El RSS de recientes y la caché local quedan como red de seguridad.
+- Resolver enlaces de Twitter/X usa vías públicas no oficiales (el endpoint syndication del widget de X, con api.fxtwitter.com y raspado de la página como respaldo), sin cuenta ni claves: puede romperse si X las cambia, y los posts privados no se pueden importar. Los enlaces directos `.gif`/`.mp4`/`.webm` no dependen de eso.
+- Un GIF/vídeo de más de 10 s se recorta a 10 s, que es el máximo de WhatsApp por sticker animado.
 - Las imágenes de los pines son de terceros: esto es para **uso personal**, no para vender ni publicar paquetes comercialmente.
 - WhatsApp siempre te pedirá confirmar la adición de cada carpeta; ninguna app puede saltarse eso.
 - Sin probar en todos los móviles: si algo falla en el tuyo, abre un issue con el modelo y la versión de Android.
@@ -101,11 +106,17 @@ AndroidManifest.xml        paquete, label, icono, provider de WhatsApp
 build.sh                   compilación sin Gradle
 src/es/z/memestickers/
   Config.java              ← personalización: tablero, firma, nombre por defecto
-  MainActivity.java        interfaz (rejilla, filtros, globo, panel)
+  MainActivity.java        interfaz (rejilla, filtros, globos, panel, modo GIF)
   PinterestClient.java     RSS + paginación del tablero
   PinStore.java            caché local de pines
   ImageLoader.java         miniaturas con caché
-  PackStore.java           creación de paquetes WebP
+  PackStore.java           creación de paquetes WebP (estáticos y animados)
+  LinkParser.java          parseo de enlaces X/directos y variantes de vídeo
+  GifImporter.java         resolución X, descarga y conversión a sticker animado
+  GifDecoder.java          decodificador GIF89a propio en Java
+  WebpMuxer.java           muxer WebP animado propio en Java (sin nativos)
+  GifLibrary.java          biblioteca GIF local (files/gifs/)
+  GifIndex.java            índice JSON de la biblioteca
   StickerContentProvider.java  puente oficial con WhatsApp
 res/                       icono vectorial y tema oscuro
 docs/                      imágenes y texto de publicación

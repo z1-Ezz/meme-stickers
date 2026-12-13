@@ -22,6 +22,10 @@ public final class Config {
     /** Nombre propuesto por defecto al crear una carpeta nueva. */
     public static final String DEFAULT_PACK_NAME = BOARD_SLUG + " de " + PUBLISHER;
 
+    /** Nombre propuesto por defecto al crear una carpeta animada (GIF). */
+    public static final String DEFAULT_GIF_PACK_NAME =
+            BOARD_SLUG + " GIF de " + PUBLISHER;
+
     /** Base web de Pinterest, con barra final. */
     public static final String PINTEREST_BASE_URL = "https://www.pinterest.com/";
 

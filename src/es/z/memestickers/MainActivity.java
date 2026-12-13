@@ -9,6 +9,7 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Matrix;
@@ -17,7 +18,11 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Typeface;
+import android.graphics.ImageDecoder;
+import android.graphics.drawable.AnimatedImageDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -52,9 +57,11 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Pantalla única, diseño aprobado v4: sin cabecera, chips de filtro,
+ * Pantalla única, diseño aprobado: sin cabecera, chips de filtro,
  * rejilla de 3 sin nombres, fila compacta de carga abajo y globo
- * flotante de WhatsApp que abre el panel de crear carpeta.
+ * flotante de WhatsApp que abre el panel de crear carpeta. Encima del
+ * globo de WhatsApp, el globo de modo alterna stickers/GIF; en modo
+ * GIF hay barra para pegar enlaces y carpeta animada separada.
  */
 public class MainActivity extends Activity {
     private static final int COL_BG = 0xFF141114;
@@ -73,6 +80,8 @@ public class MainActivity extends Activity {
     private PinterestClient client;
     private ImageLoader imageLoader;
     private PackStore packStore;
+    private GifLibrary gifLibrary;
+    private GifImporter gifImporter;
     private final ExecutorService net = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
 
@@ -81,8 +90,24 @@ public class MainActivity extends Activity {
     private final Set<String> selected = new LinkedHashSet<>();
     private int filter = FILTER_TODO;
 
+    private boolean modeGif = false;
+    private final List<GifIndex.Item> gifs = new ArrayList<>();
+    private final Set<String> selectedGifs = new LinkedHashSet<>();
+    private String nameStickers = Config.DEFAULT_PACK_NAME;
+    private String nameGif = Config.DEFAULT_GIF_PACK_NAME;
+    private boolean importing = false;
+    private final java.util.Map<String, Drawable> gifDrawableCache =
+            new java.util.HashMap<>();
+
     private GridView grid;
     private PinAdapter adapter;
+    private GifAdapter gifAdapter;
+    private LinearLayout chipsRow;
+    private LinearLayout pasteColumn;
+    private EditText linkInput;
+    private Button addLinkBtn;
+    private TextView gifRowLabel;
+    private ModeFabView modeFab;
     private TextView counterText;
     private TextView emptyText;
     private ProgressBar progress;
@@ -92,6 +117,8 @@ public class MainActivity extends Activity {
     private FabView fab;
     private FrameLayout sheetOverlay;
     private LinearLayout sheet;
+    private TextView sheetTitle;
+    private TextView sheetNote;
     private TextView sheetInfo;
     private EditText nameInput;
     private Button createBtn;
@@ -108,14 +135,35 @@ public class MainActivity extends Activity {
         client = new PinterestClient();
         imageLoader = new ImageLoader(this);
         packStore = new PackStore(this);
+        gifLibrary = new GifLibrary(this);
+        gifImporter = new GifImporter(this, gifLibrary);
         pins.addAll(store.load());
+        gifs.addAll(gifLibrary.list());
         setContentView(buildUi());
         updateAll();
+        handleShareIntent(getIntent());
         if (pins.isEmpty()) {
             fetchRss(true);
         } else {
             fetchRss(false); // refresco silencioso de los recientes
         }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleShareIntent(intent);
+    }
+
+    /** Enlace compartido a la app (p. ej. desde X): modo GIF e importar. */
+    private void handleShareIntent(Intent intent) {
+        if (intent == null || !Intent.ACTION_SEND.equals(intent.getAction())) return;
+        String text = intent.getStringExtra(Intent.EXTRA_TEXT);
+        if (text == null || LinkParser.extractFirstUrl(text) == null) return;
+        modeGif = true;
+        updateAll();
+        importLink(text);
     }
 
     // ---------- UI ----------
@@ -145,8 +193,9 @@ public class MainActivity extends Activity {
         root.addView(column, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Chips de filtro (sin cabecera)
+        // Chips de filtro (sin cabecera), solo en modo stickers
         LinearLayout chips = new LinearLayout(this);
+        chipsRow = chips;
         chips.setOrientation(LinearLayout.HORIZONTAL);
         chips.setPadding(dp(14), dp(14), dp(14), dp(2));
         String[] labels = {"Todo", "Hoy", "Ayer", "Últimos 7 días"};
@@ -173,6 +222,53 @@ public class MainActivity extends Activity {
         }
         column.addView(chips);
 
+        // Barra de pegar enlace, solo en modo GIF
+        pasteColumn = new LinearLayout(this);
+        pasteColumn.setOrientation(LinearLayout.VERTICAL);
+        pasteColumn.setPadding(dp(14), dp(14), dp(14), dp(2));
+        LinearLayout pasteRow = new LinearLayout(this);
+        pasteRow.setOrientation(LinearLayout.HORIZONTAL);
+        pasteRow.setGravity(Gravity.CENTER_VERTICAL);
+        linkInput = new EditText(this);
+        linkInput.setHint("Pega un enlace de Twitter/X, .gif o .mp4");
+        linkInput.setTextColor(COL_TEXT);
+        linkInput.setHintTextColor(COL_MUTED);
+        linkInput.setTextSize(13);
+        linkInput.setSingleLine(true);
+        linkInput.setBackground(rounded(COL_SURFACE, 99, COL_RED, 1));
+        linkInput.setPadding(dp(14), dp(11), dp(14), dp(11));
+        pasteRow.addView(linkInput, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        addLinkBtn = new Button(this);
+        addLinkBtn.setText("Añadir");
+        addLinkBtn.setAllCaps(false);
+        addLinkBtn.setTextSize(13);
+        addLinkBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        addLinkBtn.setTextColor(Color.WHITE);
+        addLinkBtn.setMinHeight(0);
+        addLinkBtn.setMinimumHeight(0);
+        addLinkBtn.setPadding(dp(16), dp(11), dp(16), dp(11));
+        addLinkBtn.setBackground(rounded(COL_RED, 99, 0, 0));
+        LinearLayout.LayoutParams ablp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ablp.leftMargin = dp(8);
+        addLinkBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                importLink(linkInput.getText().toString());
+            }
+        });
+        pasteRow.addView(addLinkBtn, ablp);
+        pasteColumn.addView(pasteRow);
+        TextView pasteHint = new TextView(this);
+        pasteHint.setText("También podrás compartir el enlace a la app desde X. "
+                + "Se convierte aquí y queda guardado.");
+        pasteHint.setTextColor(COL_MUTED);
+        pasteHint.setTextSize(11);
+        pasteHint.setPadding(dp(4), dp(7), dp(4), 0);
+        pasteColumn.addView(pasteHint);
+        pasteColumn.setVisibility(View.GONE);
+        column.addView(pasteColumn);
+
         // Rejilla de 3
         FrameLayout gridWrap = new FrameLayout(this);
         grid = new GridView(this);
@@ -183,6 +279,7 @@ public class MainActivity extends Activity {
         grid.setClipToPadding(false);
         grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
         adapter = new PinAdapter();
+        gifAdapter = new GifAdapter();
         grid.setAdapter(adapter);
         gridWrap.addView(grid, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -236,6 +333,12 @@ public class MainActivity extends Activity {
             }
         });
         loadRow.addView(allBtn, alp);
+        gifRowLabel = new TextView(this);
+        gifRowLabel.setText("carpeta animada");
+        gifRowLabel.setTextColor(COL_MUTED);
+        gifRowLabel.setTextSize(11);
+        gifRowLabel.setVisibility(View.GONE);
+        loadRow.addView(gifRowLabel);
         column.addView(loadRow);
 
         // Globo flotante de WhatsApp
@@ -249,6 +352,18 @@ public class MainActivity extends Activity {
             @Override public void onClick(View v) { openSheet(); }
         });
         root.addView(fab, flp);
+
+        // Globo de modo stickers/GIF, justo encima del de WhatsApp
+        modeFab = new ModeFabView(this);
+        modeFab.setContentDescription("Cambiar entre stickers y GIF");
+        FrameLayout.LayoutParams mlp = new FrameLayout.LayoutParams(dp(62), dp(62));
+        mlp.gravity = Gravity.BOTTOM | Gravity.END;
+        mlp.rightMargin = dp(13);
+        mlp.bottomMargin = dp(122);
+        modeFab.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { toggleMode(); }
+        });
+        root.addView(modeFab, mlp);
 
         // Panel inferior (oculto por defecto)
         sheetOverlay = new FrameLayout(this);
@@ -298,6 +413,7 @@ public class MainActivity extends Activity {
 
         FrameLayout head = new FrameLayout(this);
         TextView title = new TextView(this);
+        sheetTitle = title;
         title.setText("Crear nueva carpeta");
         title.setTextColor(COL_TEXT);
         title.setTextSize(17);
@@ -361,6 +477,7 @@ public class MainActivity extends Activity {
         s.addView(createBtn);
 
         TextView note = new TextView(this);
+        sheetNote = note;
         note.setText("Entre 3 y 30 stickers. WhatsApp te pedirá confirmar.");
         note.setTextColor(COL_MUTED);
         note.setTextSize(11);
@@ -384,13 +501,108 @@ public class MainActivity extends Activity {
                 }).start();
     }
 
+    private void toggleMode() {
+        // Cada modo recuerda su nombre de carpeta.
+        if (modeGif) nameGif = nameInput.getText().toString();
+        else nameStickers = nameInput.getText().toString();
+        modeGif = !modeGif;
+        nameInput.setText(modeGif ? nameGif : nameStickers);
+        updateAll();
+        toast(modeGif ? "Modo GIF" : "Modo stickers");
+    }
+
+    private int currentSelectedCount() {
+        return modeGif ? selectedGifs.size() : selected.size();
+    }
+
+    /** Importa un enlace en segundo plano con indicador de conversión. */
+    private void importLink(final String text) {
+        if (importing) return;
+        if (LinkParser.extractFirstUrl(text) == null) {
+            toast("Pega primero un enlace de Twitter/X, un .gif o un .mp4");
+            return;
+        }
+        importing = true;
+        addLinkBtn.setEnabled(false);
+        final TextView progressText = new TextView(this);
+        progressText.setText("Convirtiendo…");
+        progressText.setTextColor(COL_TEXT);
+        progressText.setTextSize(14);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.HORIZONTAL);
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        box.setPadding(dp(22), dp(18), dp(22), dp(18));
+        ProgressBar spinner = new ProgressBar(this);
+        box.addView(spinner);
+        LinearLayout.LayoutParams ptlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ptlp.leftMargin = dp(14);
+        box.addView(progressText, ptlp);
+        final AlertDialog dialog = new AlertDialog.Builder(this)
+                .setView(box).setCancelable(false).create();
+        dialog.show();
+        net.execute(new Runnable() {
+            @Override public void run() {
+                try {
+                    GifImporter.Result result = gifImporter.importFromText(text,
+                            new GifImporter.Progress() {
+                                @Override public void onProgress(final String message) {
+                                    main.post(new Runnable() {
+                                        @Override public void run() {
+                                            progressText.setText(message);
+                                        }
+                                    });
+                                }
+                            });
+                    final GifImporter.Result done = result;
+                    main.post(new Runnable() {
+                        @Override public void run() {
+                            importing = false;
+                            addLinkBtn.setEnabled(true);
+                            dialog.dismiss();
+                            gifs.clear();
+                            gifs.addAll(gifLibrary.list());
+                            selectedGifs.add(done.item.id);
+                            linkInput.setText("");
+                            updateAll();
+                            toast(done.alreadyExisted
+                                    ? "Ese GIF ya estaba en tu biblioteca"
+                                    : done.trimmedTo10s
+                                    ? "GIF añadido (recortado a 10 s, el máximo de WhatsApp)"
+                                    : "GIF convertido y añadido ✓");
+                        }
+                    });
+                } catch (final GifImporter.ImportException e) {
+                    main.post(new Runnable() {
+                        @Override public void run() {
+                            importing = false;
+                            addLinkBtn.setEnabled(true);
+                            dialog.dismiss();
+                            new AlertDialog.Builder(MainActivity.this)
+                                    .setTitle("No se ha podido importar")
+                                    .setMessage(e.getMessage())
+                                    .setPositiveButton("Vale", null)
+                                    .show();
+                        }
+                    });
+                }
+            }
+        });
+    }
+
     private void updateSheetInfo() {
-        int n = selected.size();
+        int n = currentSelectedCount();
+        sheetTitle.setText(modeGif ? "Crear carpeta animada" : "Crear nueva carpeta");
+        sheetNote.setText(modeGif
+                ? "WhatsApp separa animados y estáticos: esta carpeta va solo de GIF, "
+                        + "máx. 500 KB y 10 s por sticker."
+                : "Entre 3 y 30 stickers. WhatsApp te pedirá confirmar.");
         if (n < 3) {
             sheetInfo.setText("Llevas " + n + " seleccionados; te faltan " + (3 - n)
                     + " para crear la carpeta.");
         } else {
-            sheetInfo.setText("Con tus " + n + " stickers seleccionados.");
+            sheetInfo.setText("Con tus " + n
+                    + (modeGif ? " GIF seleccionados." : " stickers seleccionados."));
         }
         createBtn.setEnabled(n >= 3);
         createBtn.setAlpha(n >= 3 ? 1f : 0.45f);
@@ -405,6 +617,11 @@ public class MainActivity extends Activity {
     // ---------- Estado / refresco ----------
 
     private void updateAll() {
+        chipsRow.setVisibility(modeGif ? View.GONE : View.VISIBLE);
+        pasteColumn.setVisibility(modeGif ? View.VISIBLE : View.GONE);
+        modeFab.setGifMode(modeGif);
+        if (modeGif && grid.getAdapter() != gifAdapter) grid.setAdapter(gifAdapter);
+        if (!modeGif && grid.getAdapter() != adapter) grid.setAdapter(adapter);
         for (int i = 0; i < chipBtns.size(); i++) {
             Button chip = chipBtns.get(i);
             boolean on = i == filter;
@@ -427,25 +644,46 @@ public class MainActivity extends Activity {
             if (show) filtered.add(p);
         }
         adapter.notifyDataSetChanged();
-        int total = Math.max(store.getTotal(), pins.size());
-        counterText.setText(pins.size() + "/~" + total);
-        progress.setMax(total);
-        progress.setProgress(Math.min(pins.size(), total));
-        fab.setCount(selected.size());
-        if (filtered.isEmpty()) {
-            emptyText.setVisibility(View.VISIBLE);
-            emptyText.setText(loading ? "Cargando pines…"
-                    : pins.isEmpty() ? "Todavía no hay pines cargados."
-                    : "Nada de ese día en lo cargado. Carga más abajo.");
+        gifAdapter.notifyDataSetChanged();
+        fab.setCount(currentSelectedCount());
+        if (modeGif) {
+            counterText.setText(gifs.size() + " GIF guardados");
+            progress.setMax(1);
+            progress.setProgress(1);
+            moreBtn.setVisibility(View.GONE);
+            allBtn.setVisibility(View.GONE);
+            gifRowLabel.setVisibility(View.VISIBLE);
+            if (gifs.isEmpty()) {
+                emptyText.setVisibility(View.VISIBLE);
+                emptyText.setText("Todavía no hay GIF guardados.\n\n"
+                        + "Pega arriba un enlace de Twitter/X, un .gif o un .mp4, "
+                        + "o comparte el enlace a esta app desde X.");
+            } else {
+                emptyText.setVisibility(View.GONE);
+            }
         } else {
-            emptyText.setVisibility(View.GONE);
-        }
-        moreBtn.setEnabled(!loading && !store.isReachedEnd());
-        moreBtn.setAlpha(moreBtn.isEnabled() ? 1f : 0.45f);
-        if (!loadingAll) {
-            allBtn.setEnabled(!loading && !store.isReachedEnd());
-            allBtn.setText(store.isReachedEnd() ? "Completo" : "Todo");
-            allBtn.setAlpha(allBtn.isEnabled() ? 1f : 0.45f);
+            moreBtn.setVisibility(View.VISIBLE);
+            allBtn.setVisibility(View.VISIBLE);
+            gifRowLabel.setVisibility(View.GONE);
+            int total = Math.max(store.getTotal(), pins.size());
+            counterText.setText(pins.size() + "/~" + total);
+            progress.setMax(total);
+            progress.setProgress(Math.min(pins.size(), total));
+            if (filtered.isEmpty()) {
+                emptyText.setVisibility(View.VISIBLE);
+                emptyText.setText(loading ? "Cargando pines…"
+                        : pins.isEmpty() ? "Todavía no hay pines cargados."
+                        : "Nada de ese día en lo cargado. Carga más abajo.");
+            } else {
+                emptyText.setVisibility(View.GONE);
+            }
+            moreBtn.setEnabled(!loading && !store.isReachedEnd());
+            moreBtn.setAlpha(moreBtn.isEnabled() ? 1f : 0.45f);
+            if (!loadingAll) {
+                allBtn.setEnabled(!loading && !store.isReachedEnd());
+                allBtn.setText(store.isReachedEnd() ? "Completo" : "Todo");
+                allBtn.setAlpha(allBtn.isEnabled() ? 1f : 0.45f);
+            }
         }
         if (sheetOverlay.getVisibility() == View.VISIBLE) updateSheetInfo();
     }
@@ -757,8 +995,12 @@ public class MainActivity extends Activity {
             toast("Ponle un nombre a la carpeta");
             return;
         }
-        if (selected.size() < 3 || selected.size() > 30) {
-            toast("Elige entre 3 y 30 stickers");
+        if (currentSelectedCount() < 3 || currentSelectedCount() > 30) {
+            toast(modeGif ? "Elige entre 3 y 30 GIF" : "Elige entre 3 y 30 stickers");
+            return;
+        }
+        if (modeGif) {
+            createAnimatedPack(name);
             return;
         }
         final List<Pin> chosen = new ArrayList<>();
@@ -812,6 +1054,53 @@ public class MainActivity extends Activity {
                         }
                     }
                 });
+            }
+        });
+    }
+
+    private void createAnimatedPack(final String name) {
+        final List<GifIndex.Item> chosen = new ArrayList<>();
+        for (String id : selectedGifs) {
+            for (GifIndex.Item item : gifs) {
+                if (item.id.equals(id)) { chosen.add(item); break; }
+            }
+        }
+        createBtn.setEnabled(false);
+        createBtn.setText("Creando carpeta…");
+        net.execute(new Runnable() {
+            @Override public void run() {
+                try {
+                    List<java.io.File> files = new ArrayList<>();
+                    for (GifIndex.Item item : chosen) files.add(gifLibrary.webpFile(item));
+                    Bitmap tray = BitmapFactory.decodeFile(
+                            gifLibrary.posterFile(chosen.get(0)).getAbsolutePath());
+                    if (tray == null) {
+                        tray = BitmapFactory.decodeFile(files.get(0).getAbsolutePath());
+                    }
+                    final PackStore.Pack pack =
+                            packStore.createAnimatedPack(name, files, tray);
+                    main.post(new Runnable() {
+                        @Override public void run() {
+                            createBtn.setEnabled(true);
+                            createBtn.setText("Crear y añadir a WhatsApp");
+                            closeSheet();
+                            selectedGifs.clear();
+                            updateAll();
+                            addToWhatsApp(pack);
+                        }
+                    });
+                } catch (Exception e) {
+                    main.post(new Runnable() {
+                        @Override public void run() {
+                            createBtn.setEnabled(true);
+                            createBtn.setText("Crear y añadir a WhatsApp");
+                            showError("No se ha podido crear la carpeta animada en el móvil.",
+                                    new Runnable() {
+                                        @Override public void run() { createPack(); }
+                                    });
+                        }
+                    });
+                }
             }
         });
     }
@@ -892,11 +1181,65 @@ public class MainActivity extends Activity {
         }
     }
 
+    private class GifAdapter extends BaseAdapter {
+        @Override public int getCount() { return gifs.size(); }
+        @Override public Object getItem(int pos) { return gifs.get(pos); }
+        @Override public long getItemId(int pos) { return pos; }
+
+        @Override
+        public View getView(int pos, View convertView, ViewGroup parent) {
+            Cell cell;
+            if (convertView instanceof Cell) {
+                cell = (Cell) convertView;
+            } else {
+                cell = new Cell(MainActivity.this);
+            }
+            final GifIndex.Item item = gifs.get(pos);
+            cell.bindGif(item, selectedGifs.contains(item.id));
+            cell.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (selectedGifs.contains(item.id)) {
+                        selectedGifs.remove(item.id);
+                    } else if (selectedGifs.size() >= 30) {
+                        toast("Máximo 30 GIF por carpeta");
+                        return;
+                    } else {
+                        selectedGifs.add(item.id);
+                    }
+                    updateAll();
+                }
+            });
+            cell.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override public boolean onLongClick(View v) {
+                    new AlertDialog.Builder(MainActivity.this)
+                            .setTitle("Borrar GIF")
+                            .setMessage("¿Borrar este GIF de la biblioteca? "
+                                    + "Las carpetas ya creadas en WhatsApp no se tocan.")
+                            .setPositiveButton("Borrar", new DialogInterface.OnClickListener() {
+                                @Override public void onClick(DialogInterface d, int w) {
+                                    gifLibrary.delete(item);
+                                    gifDrawableCache.remove(item.id);
+                                    selectedGifs.remove(item.id);
+                                    gifs.clear();
+                                    gifs.addAll(gifLibrary.list());
+                                    updateAll();
+                                }
+                            })
+                            .setNegativeButton("Cancelar", null)
+                            .show();
+                    return true;
+                }
+            });
+            return cell;
+        }
+    }
+
     private class Cell extends FrameLayout {
         final ImageView image;
         final View border;
         final TextView tick;
         final TextView date;
+        final TextView play;
 
         Cell(Context ctx) {
             super(ctx);
@@ -941,9 +1284,34 @@ public class MainActivity extends Activity {
             dlp.leftMargin = dp(5);
             dlp.bottomMargin = dp(5);
             addView(date, dlp);
+
+            play = new TextView(ctx);
+            play.setText("▶ GIF");
+            play.setTextColor(Color.WHITE);
+            play.setTextSize(10);
+            play.setTypeface(Typeface.DEFAULT_BOLD);
+            play.setPadding(dp(7), dp(2), dp(7), dp(2));
+            play.setBackground(rounded(COL_RED, 99, 0, 0));
+            play.setVisibility(View.GONE);
+            LayoutParams plp2 = new LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            plp2.gravity = Gravity.TOP | Gravity.START;
+            plp2.leftMargin = dp(5);
+            plp2.topMargin = dp(5);
+            addView(play, plp2);
+        }
+
+        private void stopAnimation() {
+            Drawable d = image.getDrawable();
+            if (d instanceof AnimatedImageDrawable) {
+                ((AnimatedImageDrawable) d).stop();
+            }
         }
 
         void bind(Pin pin, boolean isSel) {
+            stopAnimation();
+            play.setVisibility(View.GONE);
+            setOnLongClickListener(null);
             imageLoader.load(pin.thumbUrl, image);
             border.setBackground(rounded(Color.TRANSPARENT, 14,
                     isSel ? COL_RED : COL_BORDER, isSel ? 2 : 1));
@@ -951,6 +1319,40 @@ public class MainActivity extends Activity {
             String label = dateLabel(pin.createdAt);
             date.setText(label);
             date.setVisibility(label.isEmpty() ? View.GONE : View.VISIBLE);
+        }
+
+        void bindGif(GifIndex.Item item, boolean isSel) {
+            stopAnimation();
+            image.setTag(null); // que una miniatura de pin tardía no pise el GIF
+            play.setVisibility(View.VISIBLE);
+            border.setBackground(rounded(Color.TRANSPARENT, 14,
+                    isSel ? COL_RED : COL_BORDER, isSel ? 2 : 1));
+            tick.setVisibility(isSel ? View.VISIBLE : View.INVISIBLE);
+            date.setText(item.durationLabel());
+            date.setVisibility(View.VISIBLE);
+            boolean shown = false;
+            if (Build.VERSION.SDK_INT >= 28) {
+                try {
+                    Drawable drawable = gifDrawableCache.get(item.id);
+                    if (drawable == null) {
+                        ImageDecoder.Source source = ImageDecoder.createSource(
+                                gifLibrary.webpFile(item));
+                        drawable = ImageDecoder.decodeDrawable(source);
+                        if (gifDrawableCache.size() > 60) gifDrawableCache.clear();
+                        gifDrawableCache.put(item.id, drawable);
+                    }
+                    image.setImageDrawable(drawable);
+                    if (drawable instanceof AnimatedImageDrawable) {
+                        ((AnimatedImageDrawable) drawable).start();
+                    }
+                    shown = true;
+                } catch (Exception ignored) { }
+            }
+            if (!shown) {
+                Bitmap poster = BitmapFactory.decodeFile(
+                        gifLibrary.posterFile(item).getAbsolutePath());
+                image.setImageBitmap(poster);
+            }
         }
 
         @Override
@@ -1037,6 +1439,47 @@ public class MainActivity extends Activity {
                 canvas.drawText(String.valueOf(count), bx,
                         by - (fm.ascent + fm.descent) / 2f, paint);
             }
+        }
+    }
+
+    /** Globo de modo: «▶ GIF» en stickers; rojo mate «GIF» en modo GIF. */
+    private class ModeFabView extends View {
+        private boolean gifMode = false;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        ModeFabView(Context ctx) { super(ctx); }
+
+        void setGifMode(boolean gif) {
+            if (gifMode != gif) {
+                gifMode = gif;
+                invalidate();
+            }
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float cx = getWidth() / 2f;
+            float cy = getHeight() / 2f;
+            float r = dp(27);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(0x59000000);
+            canvas.drawCircle(cx, cy + dp(3), r, paint);
+            paint.setColor(gifMode ? COL_RED : COL_SURFACE);
+            canvas.drawCircle(cx, cy, r, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(2));
+            paint.setColor(COL_RED);
+            canvas.drawCircle(cx, cy, r - dp(1), paint);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setTextAlign(Paint.Align.CENTER);
+            paint.setTypeface(Typeface.DEFAULT_BOLD);
+            paint.setColor(Color.WHITE);
+            paint.setTextSize(dp(gifMode ? 13 : 12));
+            canvas.drawText(gifMode ? "GIF" : "▶ GIF", cx, cy + dp(1), paint);
+            paint.setTextSize(dp(8));
+            paint.setColor(gifMode ? 0xFFFFD9D9 : COL_MUTED);
+            canvas.drawText(gifMode ? "toca: stickers" : "toca: GIF", cx, cy + dp(13), paint);
         }
     }
 }

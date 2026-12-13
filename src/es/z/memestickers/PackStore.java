@@ -29,6 +29,8 @@ public class PackStore {
     public static class Pack {
         public String id = "";
         public String name = "";
+        /** WhatsApp separa paquetes animados y estáticos: nunca se mezclan. */
+        public boolean animated = false;
         public List<String> files = new ArrayList<>();
         public List<String> emojis = new ArrayList<>();
     }
@@ -68,10 +70,53 @@ public class PackStore {
         meta.put("id", pack.id);
         meta.put("name", pack.name);
         meta.put("publisher", Config.PUBLISHER);
+        meta.put("animated", pack.animated);
         meta.put("files", new JSONArray(pack.files));
         meta.put("emojis", new JSONArray(pack.emojis));
         write(new File(dir, "meta.json"), meta.toString().getBytes(StandardCharsets.UTF_8));
         return pack;
+    }
+
+    /**
+     * Crea un paquete animado copiando los WebP animados ya convertidos
+     * de la biblioteca GIF (512x512, <=500 KB, <=10 s). Tray estático.
+     */
+    public Pack createAnimatedPack(String name, List<File> animatedWebps,
+                                   Bitmap traySource) throws Exception {
+        String id = "pack_" + Long.toString(System.currentTimeMillis(), 36);
+        File dir = packDir(id);
+        //noinspection ResultOfMethodCallIgnored
+        dir.mkdirs();
+        Pack pack = new Pack();
+        pack.id = id;
+        pack.name = name;
+        pack.animated = true;
+        for (int i = 0; i < animatedWebps.size(); i++) {
+            String fileName = String.format(Locale.US, "%02d.webp", i + 1);
+            copyFile(animatedWebps.get(i), new File(dir, fileName));
+            pack.files.add(fileName);
+            pack.emojis.add("😂");
+        }
+        write(new File(dir, TRAY_FILE), makeTrayPng(traySource));
+        JSONObject meta = new JSONObject();
+        meta.put("id", pack.id);
+        meta.put("name", pack.name);
+        meta.put("publisher", Config.PUBLISHER);
+        meta.put("animated", true);
+        meta.put("files", new JSONArray(pack.files));
+        meta.put("emojis", new JSONArray(pack.emojis));
+        write(new File(dir, "meta.json"), meta.toString().getBytes(StandardCharsets.UTF_8));
+        return pack;
+    }
+
+    private static void copyFile(File src, File dst) throws Exception {
+        FileInputStream in = new FileInputStream(src);
+        FileOutputStream out = new FileOutputStream(dst);
+        byte[] buf = new byte[32768];
+        int n;
+        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        in.close();
+        out.close();
     }
 
     public List<Pack> listPacks() {
@@ -99,6 +144,7 @@ public class PackStore {
             Pack p = new Pack();
             p.id = o.optString("id", id);
             p.name = o.optString("name", "");
+            p.animated = o.optBoolean("animated", false);
             JSONArray files = o.optJSONArray("files");
             JSONArray emojis = o.optJSONArray("emojis");
             if (files != null) for (int i = 0; i < files.length(); i++) p.files.add(files.optString(i));
@@ -152,7 +198,7 @@ public class PackStore {
         return out.toByteArray();
     }
 
-    private static void drawFit(Canvas c, Bitmap src, int canvasSize, int box) {
+    static void drawFit(Canvas c, Bitmap src, int canvasSize, int box) {
         float scale = Math.min((float) box / src.getWidth(), (float) box / src.getHeight());
         float w = src.getWidth() * scale;
         float h = src.getHeight() * scale;

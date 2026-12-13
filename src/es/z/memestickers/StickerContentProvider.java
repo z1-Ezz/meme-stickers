@@ -111,7 +111,7 @@ public class StickerContentProvider extends ContentProvider {
                 "", // license_agreement_website
                 "1", // image_data_version
                 0,   // whatsapp_will_not_cache_stickers
-                0,   // animated_sticker_pack
+                p.animated ? 1 : 0,   // animated_sticker_pack
         });
     }
 
