@@ -25,10 +25,6 @@ public final class GifDecoder {
 
     private GifDecoder() { }
 
-    public static boolean isGif(byte[] data) {
-        return data != null && data.length > 6
-                && data[0] == 'G' && data[1] == 'I' && data[2] == 'F';
-    }
 
     /** Dimensiones, nº de frames y duración sin decodificar píxeles. */
     public static Info probe(byte[] data) throws IOException {

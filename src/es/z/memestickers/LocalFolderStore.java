@@ -97,13 +97,6 @@ public class LocalFolderStore {
     }
 
     /** «nombre · N imágenes · M GIF» guardado del último escaneo. */
-    public String countsLabel(String treeUri) {
-        String raw = prefs.getString(countKey(treeUri), "");
-        if (raw == null || raw.isEmpty()) return "sin escanear todavía";
-        String[] parts = raw.split("\n");
-        if (parts.length < 3) return "sin escanear todavía";
-        return parts[1] + " imágenes · " + parts[2] + " GIF/vídeos";
-    }
 
     public String folderName(String treeUri) {
         String raw = prefs.getString(countKey(treeUri), "");

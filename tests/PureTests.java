@@ -1,13 +1,24 @@
+import es.z.memestickers.BoardInfoParser;
+import es.z.memestickers.Config;
+import es.z.memestickers.CachePolicy;
+import es.z.memestickers.ExportedIds;
+import es.z.memestickers.GifIndex;
+import es.z.memestickers.BoardListLogic;
 import es.z.memestickers.BoardListParser;
 import es.z.memestickers.BoardRef;
 import es.z.memestickers.LocalFiles;
+import es.z.memestickers.LoginUrlGuard;
+import es.z.memestickers.LogoCrop;
 import es.z.memestickers.Pin;
 import es.z.memestickers.PinMerge;
+import es.z.memestickers.VisualHash;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
-/** Tests JVM de la lógica pura de la v1.2.0 (sin compilar la APK). */
+/** Tests JVM de la lógica pura (sin compilar la APK). */
 public class PureTests {
     private static int checks = 0;
 
@@ -27,47 +38,85 @@ public class PureTests {
 
     public static void main(String[] args) {
         // BoardRef: rutas, caché por tablero y entrada manual
-        BoardRef meme = BoardRef.defaultBoard();
-        check(meme.boardPath().equals("/zz0ne/meme_/"), "boardPath por defecto");
-        check(meme.rssUrl().endsWith("/zz0ne/meme_.rss"), "rssUrl por defecto");
-        BoardRef otro = new BoardRef("zz0ne", "illustration_", "illustration_");
+        BoardRef meme = new BoardRef("ana", "memes", "memes");
+        check(meme.boardPath().equals("/ana/memes/"), "boardPath tablero elegido");
+        check(meme.rssUrl().endsWith("/ana/memes.rss"), "rssUrl tablero elegido");
+        BoardRef otro = new BoardRef("ana", "ilustracion", "ilustracion");
         check(!meme.cacheFileName().equals(otro.cacheFileName()),
                 "caché distinta por tablero");
-        check(meme.cacheFileName().equals("pins-zz0ne-meme_.json"),
-                "nombre caché meme_");
+        check(meme.cacheFileName().equals("pins-ana-memes.json"),
+                "nombre caché por tablero");
         check(!meme.prefsPrefix().equals(otro.prefsPrefix()),
                 "prefs distintas por tablero");
-        BoardRef manual = BoardRef.parseManual("zz0ne", "meme_");
+        BoardRef manual = BoardRef.parseManual("ana", "memes");
         check(manual != null && manual.sameBoard(meme), "manual usuario+slug");
-        BoardRef url = BoardRef.parseManual("", "https://es.pinterest.com/zz0ne/meme_/?x=1");
+        BoardRef url = BoardRef.parseManual("", "https://es.pinterest.com/ana/memes/?x=1");
         check(url != null && url.sameBoard(meme), "manual URL completa");
         check(BoardRef.parseManual("", "https://www.pinterest.com/pin/123/") == null,
                 "URL de pin rechazada");
         check(BoardRef.parseManual("", "") == null, "manual vacío rechazado");
-        check(BoardRef.parseManual("zz0ne", "con espacios!") == null,
+        check(BoardRef.parseManual("ana", "con espacios!") == null,
                 "slug inválido rechazado");
+
+        // Ejemplo: único tablero concreto, nunca precargado por defecto
+        BoardRef ejemplo = BoardRef.exampleBoard();
+        check(ejemplo.isValid() && ejemplo.pageUrl().contains("/meme_/"),
+                "ejemplo meme_ enlazado");
+        check(!new BoardRef("", "", "").isValid(), "sin tablero no válido");
+        check(!ejemplo.sameBoard(meme), "ejemplo no es el tablero elegido");
+        check(Config.shareText().contains(Config.GITHUB_RELEASES_URL),
+                "compartir incluye enlace de descarga");
+        check(Config.shareText().contains("código libre")
+                && Config.shareText().contains("creado por Z"),
+                "compartir firmado Z gratis codigo libre");
+        check(!Config.shareText().contains("zz0ne"),
+                "compartir sin datos personales");
+
+        // Descubrimiento del usuario de la sesión (sin cuenta precargada)
+        check(BoardListParser.currentUsername(
+                "{\"viewer\":{\"id\":\"1\",\"username\":\"ana\"}}")
+                .equals("ana"), "usuario viewer");
+        check(BoardListParser.currentUsername(
+                "{\"profile_url\":\"\\/ana\\/\"}").equals("ana"),
+                "usuario profile_url");
+        check(BoardListParser.currentUsername(
+                "<a href=\"/ana/_saved/\">guardados</a>").equals("ana"),
+                "usuario enlace guardados");
+        check(BoardListParser.currentUsername(
+                "{\"username\":\"login\"}").isEmpty(),
+                "usuario reservado descartado");
+        check(BoardListParser.currentUsername("").isEmpty(), "usuario vacío");
+        check(BoardListParser.currentUsername(null).isEmpty(), "usuario null");
+        List<BoardRef> mezcla = new ArrayList<>();
+        mezcla.add(new BoardRef("ana", "a", "a"));
+        mezcla.add(new BoardRef("ana", "b", "b"));
+        mezcla.add(new BoardRef("luis", "c", "c"));
+        check(BoardListParser.dominantUsername(mezcla).equals("ana"),
+                "usuario dominante");
+        check(BoardListParser.dominantUsername(null).isEmpty(),
+                "dominante null seguro");
 
         // BoardListParser: JSON interno y HTML, dedupe y filtro por usuario
         String json = "{\"resource_response\":{\"data\":["
-                + "{\"id\":\"383791268184934362\",\"name\":\"meme_\","
-                + "\"url\":\"/zz0ne/meme_/\",\"pin_count\":928,"
+                + "{\"id\":\"111111111111111111\",\"name\":\"memes\","
+                + "\"url\":\"/ana/memes/\",\"pin_count\":928,"
                 + "\"image_cover_url\":\"https://i.pinimg.com/236x/aa/bb.jpg\"},"
-                + "{\"id\":\"383791268184934363\",\"name\":\"illustration_\\u2764\","
-                + "\"url\":\"/zz0ne/illustration_/\",\"pin_count\":979},"
+                + "{\"id\":\"111111111111111112\",\"name\":\"ilustracion\\u2764\","
+                + "\"url\":\"/ana/ilustracion/\",\"pin_count\":979},"
                 + "{\"id\":\"999999999\",\"name\":\"ajeno\","
                 + "\"url\":\"/otro/tablero/\",\"pin_count\":5},"
-                + "{\"name\":\"meme_\",\"url\":\"/zz0ne/meme_/\"}"
+                + "{\"name\":\"memes\",\"url\":\"/ana/memes/\"}"
                 + "]}}";
-        List<BoardRef> boards = BoardListParser.parse(json, "zz0ne");
+        List<BoardRef> boards = BoardListParser.parse(json, "ana");
         check(boards.size() == 2, "parseo filtra usuario y deduplica: " + boards.size());
-        check(boards.get(0).pinCount == 928, "pin_count meme_");
-        check(boards.get(0).boardId.equals("383791268184934362"), "board_id meme_");
-        check(boards.get(0).thumbUrl.contains("pinimg.com"), "portada meme_");
-        check(boards.get(1).name.contains("illustration_"), "nombre con unicode");
-        check(BoardListParser.parse("", "zz0ne").isEmpty(), "parseo vacío");
+        check(boards.get(0).pinCount == 928, "pin_count tablero");
+        check(boards.get(0).boardId.equals("111111111111111111"), "board_id tablero");
+        check(boards.get(0).thumbUrl.contains("pinimg.com"), "portada tablero");
+        check(boards.get(1).name.contains("ilustracion"), "nombre con unicode");
+        check(BoardListParser.parse("", "ana").isEmpty(), "parseo vacío");
         check(BoardListParser.parse("sin tableros", null).isEmpty(), "parseo sin urls");
-        String html = "...\"url\":\"\\/zz0ne\\/meme_\\/\",\"pin_count\":928...";
-        check(BoardListParser.parse(html, "zz0ne").size() == 1,
+        String html = "...\"url\":\"\\/ana\\/memes\\/\",\"pin_count\":928...";
+        check(BoardListParser.parse(html, "ana").size() == 1,
                 "parseo HTML con barras escapadas");
 
         // LocalFiles: clasificación
@@ -108,23 +157,23 @@ public class PureTests {
 
         // Enlace pegado: URL completa, subdominios, barra final, usuario/slug
         BoardRef pegado = BoardRef.parsePasted(
-                "https://www.pinterest.com/zz0ne/meme_/");
+                "https://www.pinterest.com/ana/memes/");
         check(pegado != null && pegado.sameBoard(meme), "pegado www con barra final");
-        pegado = BoardRef.parsePasted("https://es.pinterest.com/zz0ne/meme_");
+        pegado = BoardRef.parsePasted("https://es.pinterest.com/ana/memes");
         check(pegado != null && pegado.sameBoard(meme), "pegado es sin barra final");
         pegado = BoardRef.parsePasted(
-                "  https://www.pinterest.com/zz0ne/illustration_/?utm=x#top ");
-        check(pegado != null && pegado.slug.equals("illustration_"),
+                "  https://www.pinterest.com/ana/ilustracion/?utm=x#top ");
+        check(pegado != null && pegado.slug.equals("ilustracion"),
                 "pegado con parámetros y fragmento");
-        pegado = BoardRef.parsePasted("zz0ne/meme_");
+        pegado = BoardRef.parsePasted("ana/memes");
         check(pegado != null && pegado.sameBoard(meme), "pegado usuario/slug");
-        pegado = BoardRef.parsePasted("@zz0ne/meme_/");
+        pegado = BoardRef.parsePasted("@ana/memes/");
         check(pegado != null && pegado.sameBoard(meme), "pegado con arroba y barra");
-        check(BoardRef.parsePasted("https://www.pinterest.com/zz0ne/") == null,
+        check(BoardRef.parsePasted("https://www.pinterest.com/ana/") == null,
                 "pegado solo perfil rechazado");
         check(BoardRef.parsePasted("https://www.pinterest.com/pin/123/") == null,
                 "pegado pin rechazado");
-        check(BoardRef.parsePasted("meme_") == null, "pegado solo slug rechazado");
+        check(BoardRef.parsePasted("memes") == null, "pegado solo slug rechazado");
         check(BoardRef.parsePasted("") == null, "pegado vacío rechazado");
         check(BoardRef.parsePasted(null) == null, "pegado null rechazado");
 
@@ -135,16 +184,335 @@ public class PureTests {
         lista.add(new BoardRef("alguien", "recetas", "Recetas fáciles"));
         check(BoardRef.filterBoards(lista, "").size() == 3, "filtro vacío todo");
         check(BoardRef.filterBoards(lista, null).size() == 3, "filtro null todo");
-        check(BoardRef.filterBoards(lista, "MEME").size() == 1, "filtro por nombre");
-        check(BoardRef.filterBoards(lista, "illustration").size() == 1,
+        check(BoardRef.filterBoards(lista, "MEMES").size() == 1, "filtro por nombre");
+        check(BoardRef.filterBoards(lista, "ilustracion").size() == 1,
                 "filtro por slug");
-        check(BoardRef.filterBoards(lista, "zz0ne").size() == 2, "filtro por usuario");
+        check(BoardRef.filterBoards(lista, "ana").size() == 2, "filtro por usuario");
         check(BoardRef.filterBoards(lista, "recetas").size() == 1,
                 "filtro nombre visible");
         check(BoardRef.filterBoards(lista, "inexistente").isEmpty(),
                 "filtro sin resultados");
-        check(BoardRef.filterBoards(null, "meme").isEmpty(), "filtro lista null");
+        check(BoardRef.filterBoards(null, "memes").isEmpty(), "filtro lista null");
+
+        // BoardInfoParser: board_id en JSON incrustado y variantes
+        BoardInfoParser.Info bi = BoardInfoParser.parse(
+                "{\"board_id\":\"111111111111111111\",\"pin_count\":928}",
+                "ana", "memes");
+        check(bi.boardId.equals("111111111111111111") && bi.pinCount == 928,
+                "board_id directo");
+        bi = BoardInfoParser.parse(
+                "...{\"id\":\"111111111111111111\",\"name\":\"memes\","
+                + "\"url\":\"/ana/memes/\",\"pin_count\":928,"
+                + "\"images\":{\"cover\":{}}}...",
+                "ana", "memes");
+        check(bi.boardId.equals("111111111111111111") && bi.pinCount == 928,
+                "board_id junto a url con portada");
+        bi = BoardInfoParser.parse(
+                "{\"pin_count\":979,\"id\":\"111111111111111112\","
+                + "\"url\":\"\\/ana\\/ilustracion\\/\"}",
+                "ana", "ilustracion");
+        check(bi.boardId.equals("111111111111111112") && bi.pinCount == 979,
+                "board_id tras pin_count, barras escapadas");
+        bi = BoardInfoParser.parse("<html>login</html>", "ana", "memes");
+        check(bi.boardId.isEmpty() && bi.pinCount == 0, "sin datos, vacío");
+        check(BoardInfoParser.parse(null, "ana", "memes").boardId.isEmpty(),
+                "null seguro");
+
+        // LoginUrlGuard: Google OAuth interceptado, Pinterest no
+        check(LoginUrlGuard.isGoogleSignIn(
+                "https://accounts.google.com/o/oauth2/v2/auth?x=1"), "google oauth");
+        check(LoginUrlGuard.isGoogleSignIn(
+                "https://accounts.google.es/signin"), "google es");
+        check(LoginUrlGuard.isGoogleSignIn(
+                "https://www.google.com/accounts/ServiceLogin"), "google accounts");
+        check(!LoginUrlGuard.isGoogleSignIn(
+                "https://www.pinterest.com/login/"), "pinterest login no google");
+        check(!LoginUrlGuard.isGoogleSignIn(
+                "https://www.google.com/search?q=pinterest"), "busqueda google no");
+        check(!LoginUrlGuard.isGoogleSignIn(null), "google null seguro");
+        check(!LoginUrlGuard.isGoogleSignIn(""), "google vacio seguro");
+        check(LoginUrlGuard.isHttp("https://es.pinterest.com/login/"), "http ok");
+        check(!LoginUrlGuard.isHttp("intent://x#Intent;end"), "intent no http");
+
+        // CachePolicy: formato de tamaño
+        check(CachePolicy.formatBytes(0).equals("0 B"), "formato 0 B");
+        check(CachePolicy.formatBytes(512).equals("512 B"), "formato B");
+        check(CachePolicy.formatBytes(1536).equals("1,5 KB"), "formato KB");
+        check(CachePolicy.formatBytes(184 * CachePolicy.MB).equals("184 MB"),
+                "formato MB entero");
+        check(CachePolicy.formatBytes(1536 * CachePolicy.MB).equals("1,5 GB"),
+                "formato GB");
+        check(CachePolicy.formatBytes(-5).equals("0 B"), "formato negativo");
+        check(CachePolicy.limitLabel(0).equals("Nunca"), "limite nunca");
+        check(CachePolicy.limitLabel(500).equals("500 MB"), "limite MB");
+        check(CachePolicy.limitLabel(1024).equals("1 GB"), "limite 1 GB");
+        check(CachePolicy.limitLabel(2048).equals("2 GB"), "limite 2 GB");
+        check(CachePolicy.periodLabel(30).equals("30 días"), "periodo etiqueta");
+
+        // CachePolicy: borrado periódico y por límite
+        long now = 100 * CachePolicy.DAY_MS;
+        check(!CachePolicy.shouldClear(now, 0, 0, 10 * CachePolicy.GB, 0),
+                "sin auto nunca borra");
+        check(!CachePolicy.shouldClear(now, 0, 30, 0, 0),
+                "periodo sin ultimo borrado no dispara");
+        check(CachePolicy.shouldClear(now, now - 30 * CachePolicy.DAY_MS,
+                30, 0, 0), "periodo vencido borra");
+        check(!CachePolicy.shouldClear(now, now - 29 * CachePolicy.DAY_MS,
+                30, 0, 0), "periodo no vencido no borra");
+        check(CachePolicy.shouldClear(now, now, 0, 500 * CachePolicy.MB, 500),
+                "limite alcanzado borra");
+        check(!CachePolicy.shouldClear(now, now, 0, 499 * CachePolicy.MB, 500),
+                "bajo el limite no borra");
+        check(CachePolicy.autoSummary(0, 0).isEmpty(), "resumen auto vacio");
+        check(CachePolicy.autoSummary(30, 500)
+                .equals("auto cada 30 días o al llegar a 500 MB"),
+                "resumen auto completo");
+
+
+        // ExportedIds: pin por id y por imagen normalizada
+        Pin exp = pin("12345", 0);
+        exp.fullUrl = "https://i.pinimg.com/originals/aa/bb/cc/hash.jpg?x=1";
+        exp.thumbUrl = "https://i.pinimg.com/236x/aa/bb/cc/hash.jpg";
+        Set<String> registry = new HashSet<>(ExportedIds.pinKeys(exp));
+        check(registry.contains("pin:12345"), "exportado clave pin id");
+        check(registry.contains("img:https://i.pinimg.com/aa/bb/cc/hash.jpg"),
+                "exportado imagen sin tamano ni query");
+        Pin sameImgOtherPin = pin("99999", 0);
+        sameImgOtherPin.fullUrl = "https://I.PINIMG.COM/736x/aa/bb/cc/hash.jpg";
+        check(ExportedIds.isExported(registry,
+                ExportedIds.pinKeys(sameImgOtherPin)),
+                "misma imagen otro pin/tamano cuenta exportada");
+        Pin other = pin("555", 0);
+        other.fullUrl = "https://i.pinimg.com/736x/dd/ee/ff/otro.jpg";
+        check(!ExportedIds.isExported(registry, ExportedIds.pinKeys(other)),
+                "pin distinto no exportado");
+        check(ExportedIds.normalizeImageUrl(
+                "https://i.pinimg.com/474x/a/b.jpg#frag")
+                .equals("https://i.pinimg.com/a/b.jpg"),
+                "normaliza 474x y fragmento");
+        check(ExportedIds.normalizeImageUrl(
+                "https://example.com/736x/a/b.jpg?y=2")
+                .equals("https://example.com/736x/a/b.jpg"),
+                "fuera de pinimg no quita segmento");
+
+        // ExportedIds: local por URI SAF estable
+        Pin local = new Pin();
+        local.id = "local:content://com.android.externalstorage.documents/tree/primary%3ADCIM/document/primary%3ADCIM%2Ffoto.jpg";
+        local.localUri = "content://com.android.externalstorage.documents/tree/primary%3ADCIM/document/primary%3ADCIM%2Ffoto.jpg";
+        Set<String> localReg = new HashSet<>(ExportedIds.pinKeys(local));
+        check(localReg.size() == 1 && ExportedIds.isExported(localReg,
+                ExportedIds.pinKeys(local)), "local exportado por uri");
+        Pin local2 = new Pin();
+        local2.localUri = local.localUri + "2";
+        check(!ExportedIds.isExported(localReg, ExportedIds.pinKeys(local2)),
+                "local distinto no exportado");
+
+        // ExportedIds: GIF por id y por origen
+        GifIndex.Item gif = new GifIndex.Item();
+        gif.id = "gif_abc";
+        gif.sourceUrl = "https://video.twimg.com/ext_tw_video/1/pu/vid/720x720/x.mp4?tag=12";
+        Set<String> gifReg = new HashSet<>(ExportedIds.gifKeys(gif));
+        check(gifReg.contains("gif:gif_abc"), "exportado clave gif id");
+        GifIndex.Item gifSameSrc = new GifIndex.Item();
+        gifSameSrc.id = "gif_otro";
+        gifSameSrc.sourceUrl = "https://video.twimg.com/ext_tw_video/1/pu/vid/720x720/x.mp4";
+        check(ExportedIds.isExported(gifReg, ExportedIds.gifKeys(gifSameSrc)),
+                "gif mismo origen cuenta exportado");
+        check(!ExportedIds.isExported(gifReg,
+                ExportedIds.gifKeys(new GifIndex.Item())),
+                "gif vacio no exportado");
+        check(ExportedIds.pinKeys(null).isEmpty(), "pin null sin claves");
+        check(!ExportedIds.isExported(null, ExportedIds.pinKeys(exp)),
+                "registro null seguro");
+
+
+        // VisualHash: huella perceptual con imágenes sintéticas
+        int[] memeImg = syntheticMeme(120, 90, 0);
+        VisualHash.Fingerprint fpMeme = VisualHash.of(memeImg, 120, 90);
+        check(fpMeme != null, "huella meme no nula");
+        check(VisualHash.matches(fpMeme, fpMeme), "huella consigo misma");
+        check(VisualHash.hamming(fpMeme.dHash, fpMeme.dHash) == 0,
+                "distancia dHash cero consigo misma");
+        // Misma imagen a otra escala (miniatura frente a original)
+        int[] memeSmall = syntheticMeme(60, 45, 0);
+        VisualHash.Fingerprint fpSmall = VisualHash.of(memeSmall, 60, 45);
+        check(VisualHash.matches(fpMeme, fpSmall),
+                "misma imagen a mitad de escala coincide d="
+                        + VisualHash.hamming(fpMeme.dHash, fpSmall.dHash)
+                        + " p=" + VisualHash.hamming(fpMeme.pHash, fpSmall.pHash)
+                        + " q=" + VisualHash.quadrantDiff(fpMeme, fpSmall));
+        // Misma imagen encajada en lienzo 512 transparente (sticker de carpeta)
+        int[] sticker = embedTransparent(memeImg, 120, 90, 256, 256);
+        VisualHash.Fingerprint fpSticker = VisualHash.of(sticker, 256, 256);
+        check(fpSticker != null && VisualHash.matches(fpMeme, fpSticker),
+                "sticker con margenes transparentes coincide d="
+                        + VisualHash.hamming(fpMeme.dHash, fpSticker.dHash)
+                        + " p=" + VisualHash.hamming(fpMeme.pHash, fpSticker.pHash)
+                        + " q=" + VisualHash.quadrantDiff(fpMeme, fpSticker)
+                        + " a=" + VisualHash.aspectLogDiff(fpMeme, fpSticker));
+        // Recompresión simulada: ruido leve por píxel
+        int[] noisy = syntheticMeme(120, 90, 6);
+        VisualHash.Fingerprint fpNoisy = VisualHash.of(noisy, 120, 90);
+        check(VisualHash.matches(fpMeme, fpNoisy),
+                "ruido leve de recompresion coincide d="
+                        + VisualHash.hamming(fpMeme.dHash, fpNoisy.dHash)
+                        + " p=" + VisualHash.hamming(fpMeme.pHash, fpNoisy.pHash));
+        // Imagen distinta: no debe coincidir (umbral conservador)
+        int[] otherImg = syntheticOther(120, 90);
+        VisualHash.Fingerprint fpOther = VisualHash.of(otherImg, 120, 90);
+        check(!VisualHash.matches(fpMeme, fpOther),
+                "imagen distinta no coincide d="
+                        + VisualHash.hamming(fpMeme.dHash, fpOther.dHash)
+                        + " p=" + VisualHash.hamming(fpMeme.pHash, fpOther.pHash)
+                        + " q=" + VisualHash.quadrantDiff(fpMeme, fpOther));
+        // Misma imagen estirada a otro aspecto: no coincide
+        int[] stretched = syntheticMeme(90, 120, 0);
+        VisualHash.Fingerprint fpStretched = VisualHash.of(stretched, 90, 120);
+        check(VisualHash.aspectLogDiff(fpMeme, fpStretched)
+                        > VisualHash.MAX_ASPECT_LOG_DIFF
+                && !VisualHash.matches(fpMeme, fpStretched),
+                "aspecto distinto no coincide");
+        // Todo transparente / inválido: sin huella
+        check(VisualHash.of(new int[64 * 64], 64, 64) == null,
+                "todo transparente sin huella");
+        check(VisualHash.of(null, 10, 10) == null, "null sin huella");
+        check(!VisualHash.matches(fpMeme, null), "match con null seguro");
+        // Codificación para la caché de huellas
+        VisualHash.Fingerprint roundTrip =
+                VisualHash.Fingerprint.decode(fpMeme.encode());
+        check(roundTrip != null && roundTrip.dHash == fpMeme.dHash
+                && roundTrip.pHash == fpMeme.pHash
+                && roundTrip.aspectPermille == fpMeme.aspectPermille
+                && VisualHash.quadrantDiff(roundTrip, fpMeme) == 0,
+                "huella encode/decode ida y vuelta");
+        check(VisualHash.Fingerprint.decode("basura") == null,
+                "decode basura null");
+        check(VisualHash.score(fpMeme, fpMeme) == 0, "score cero consigo misma");
+
+
+        // BoardListLogic: fallback al tablero en uso y errores clasificados
+        check(BoardListLogic.resolveUsername("ana", "luis", "pepe").equals("ana"),
+                "usuario guardado manda");
+        check(BoardListLogic.resolveUsername("", "luis", "pepe").equals("luis"),
+                "usuario descubierto");
+        check(BoardListLogic.resolveUsername("", "", "pepe").equals("pepe"),
+                "fallback tablero en uso tras actualizar");
+        check(BoardListLogic.resolveUsername(null, null, null).isEmpty(),
+                "sin usuario ninguno");
+        check(BoardListLogic.usernameSource("", "", "pepe").equals("tablero-en-uso"),
+                "fuente tablero en uso");
+        check(BoardListLogic.classify(401, 0, false, true, 0)
+                .equals(BoardListLogic.KIND_SESSION), "401 sesión caducada");
+        check(BoardListLogic.classify(403, 429, false, false, 0)
+                .equals(BoardListLogic.KIND_SESSION), "403 sesión antes que límite");
+        check(BoardListLogic.classify(0, 429, false, true, 0)
+                .equals(BoardListLogic.KIND_RATE), "429 límite");
+        check(BoardListLogic.classify(0, 0, true, false, 0)
+                .equals(BoardListLogic.KIND_NETWORK), "sin respuesta red");
+        check(BoardListLogic.classify(0, 0, false, true, 404)
+                .equals(BoardListLogic.KIND_PARSE), "200 vacío parseo");
+        check(BoardListLogic.classify(0, 0, false, false, 404)
+                .equals(BoardListLogic.KIND_HTTP), "404 http");
+        check(BoardListLogic.userMessage(BoardListLogic.KIND_SESSION)
+                .contains("ha caducado"), "mensaje sesión caducada");
+        String diag = BoardListLogic.diagnostic(BoardListLogic.KIND_PARSE, 0,
+                "tablero-en-uso", false,
+                java.util.Arrays.asList("BoardsResource: HTTP 200, 0 tableros"));
+        check(diag.contains("descubierto en sesión: no")
+                && diag.contains("BoardsResource")
+                && !diag.contains("Cookie"), "diagnóstico sin cookies");
+
+
+        // LogoCrop: focal y recorte cuadrado inteligente
+        int[] blank = new int[40 * 40];
+        float[] fc = LogoCrop.focalPoint(blank, 40, 40);
+        check(Math.abs(fc[0] - 0.5f) < 0.001 && Math.abs(fc[1] - 0.5f) < 0.001,
+                "logo transparente focal centro");
+        int[] subject = new int[100 * 60];
+        for (int y = 0; y < 60; y++) for (int x = 0; x < 100; x++)
+            subject[y * 100 + x] = 0xFFFFFFFF;
+        for (int y = 20; y < 40; y++) for (int x = 70; x < 90; x++)
+            subject[y * 100 + x] = 0xFFE63C32;
+        float[] fs = LogoCrop.focalPoint(subject, 100, 60);
+        check(fs[0] > 0.55f, "logo focal hacia sujeto saturado");
+        int[] cropS = LogoCrop.squareCrop(subject, 100, 60);
+        check(cropS[2] == 60 && cropS[0] >= 0 && cropS[0] + cropS[2] <= 100
+                && cropS[1] == 0, "logo recorte cuadrado dentro");
+        check(cropS[0] + cropS[2] > 80, "logo recorte incluye sujeto derecha");
+        int[] logoSticker = new int[100 * 100];
+        for (int y = 35; y < 65; y++) for (int x = 40; x < 60; x++)
+            logoSticker[y * 100 + x] = 0xFF3264DC;
+        int[] cropT = LogoCrop.squareCrop(logoSticker, 100, 100);
+        check(cropT[2] < 45 && cropT[0] <= 40 && cropT[0] + cropT[2] >= 60
+                && cropT[1] <= 35 && cropT[1] + cropT[2] >= 65,
+                "logo sticker transparente caja ajustada");
+        int[] cropBad = LogoCrop.squareCrop(null, 10, 8);
+        check(cropBad[2] == 8, "logo recorte nulo seguro");
 
         System.out.println("OK " + checks + " checks");
+    }
+    /** Meme sintético: fondo claro, bloque oscuro, círculo de color, texto falso. */
+    private static int[] syntheticMeme(int w, int h, int noise) {
+        int[] px = new int[w * h];
+        java.util.Random rnd = new java.util.Random(42);
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                double fx = (double) x / w;
+                double fy = (double) y / h;
+                int r = 240, g = 238, b = 230;
+                if (fy < 0.22) { r = 40; g = 40; b = 48; }              // banda superior
+                double dx = fx - 0.68, dy = fy - 0.55;
+                if (dx * dx + dy * dy < 0.045) { r = 220; g = 70; b = 60; } // círculo rojo
+                if (fx > 0.08 && fx < 0.45 && fy > 0.38 && fy < 0.78
+                        && ((int) (fy * 24) % 2 == 0)) { r = 30; g = 30; b = 30; } // líneas texto
+                if (fy > 0.86) { r = 90; g = 160; b = 220; }            // banda inferior azul
+                if (noise > 0) {
+                    int n = rnd.nextInt(noise * 2 + 1) - noise;
+                    r = clamp(r + n); g = clamp(g + n); b = clamp(b + n);
+                }
+                px[y * w + x] = 0xFF000000 | (r << 16) | (g << 8) | b;
+            }
+        }
+        return px;
+    }
+
+    /** Imagen sintética distinta: degradado verde con diagonal. */
+    private static int[] syntheticOther(int w, int h) {
+        int[] px = new int[w * h];
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                double fx = (double) x / w;
+                double fy = (double) y / h;
+                int r = (int) (40 + 120 * fy);
+                int g = (int) (180 - 80 * fx);
+                int b = 60;
+                if (Math.abs(fx - fy) < 0.06) { r = 250; g = 240; b = 120; }
+                px[y * w + x] = 0xFF000000 | (r << 16) | (g << 8) | b;
+            }
+        }
+        return px;
+    }
+
+    /** Encaja la imagen centrada en un lienzo transparente, como un sticker. */
+    private static int[] embedTransparent(int[] src, int sw, int sh,
+                                          int cw, int ch) {
+        int[] out = new int[cw * ch]; // transparente
+        double scale = Math.min((double) (cw - 32) / sw, (double) (ch - 32) / sh);
+        int dw = (int) Math.round(sw * scale);
+        int dh = (int) Math.round(sh * scale);
+        int ox = (cw - dw) / 2;
+        int oy = (ch - dh) / 2;
+        for (int y = 0; y < dh; y++) {
+            for (int x = 0; x < dw; x++) {
+                int sx = x * sw / dw;
+                int sy = y * sh / dh;
+                out[(oy + y) * cw + (ox + x)] = src[sy * sw + sx];
+            }
+        }
+        return out;
+    }
+
+    private static int clamp(int v) {
+        return Math.max(0, Math.min(255, v));
     }
 }

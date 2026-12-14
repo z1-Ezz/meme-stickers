@@ -2,19 +2,31 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <!-- pila de stickers pastel: trasero menta girado -->
-    <group android:rotation="8" android:pivotX="56" android:pivotY="52">
-        <path android:fillColor="#b9e8c9"
-            android:pathData="M45,31 H67 A10,10 0 0 1 77,41 V63 A10,10 0 0 1 67,73 H45 A10,10 0 0 1 35,63 V41 A10,10 0 0 1 45,31 Z" />
+    <!-- Zticky: pila de stickers pastel como la preview de Canva.
+         Detrás menta y melocotón desfasados, delante azul con la Z
+         lavanda, esquina superior derecha despegada y play de GIF. -->
+    <group android:rotation="-5" android:pivotX="50" android:pivotY="56">
+        <path android:fillColor="#CDEEDA"
+            android:pathData="M33,31 H67 A11,11 0 0 1 78,42 V76 A11,11 0 0 1 67,87 H33 A11,11 0 0 1 22,76 V42 A11,11 0 0 1 33,31 Z" />
     </group>
-    <!-- sticker delantero azul pastel con la Z -->
-    <group android:rotation="-6" android:pivotX="51" android:pivotY="58">
-        <path android:fillColor="#d6f0fd"
-            android:pathData="M40,37 H62 A10,10 0 0 1 72,47 V69 A10,10 0 0 1 62,79 H40 A10,10 0 0 1 30,69 V47 A10,10 0 0 1 40,37 Z" />
-        <path android:fillColor="#2f6f96"
-            android:pathData="M41,47 H61 V54 L48,64 H61 V71 H41 V64 L54,54 H41 Z" />
+    <group android:rotation="-2" android:pivotX="54" android:pivotY="54">
+        <path android:fillColor="#FFE3B3"
+            android:pathData="M37,27 H71 A11,11 0 0 1 82,38 V72 A11,11 0 0 1 71,83 H37 A11,11 0 0 1 26,72 V38 A11,11 0 0 1 37,27 Z" />
     </group>
-    <!-- play de GIF melocotón -->
-    <path android:fillColor="#a86f14"
-        android:pathData="M68,65 L79,71.5 L68,78 Z" />
+    <!-- sticker delantero azul pastel -->
+    <path android:fillColor="#A8DCF7"
+        android:pathData="M41,22 H76 A11,11 0 0 1 87,33 V68 A11,11 0 0 1 76,79 H41 A11,11 0 0 1 30,68 V33 A11,11 0 0 1 41,22 Z" />
+    <!-- esquina despegada lavanda -->
+    <path android:fillColor="#DDD6F7"
+        android:pathData="M87,38 L73,22 A11,11 0 0 1 76,22 A11,11 0 0 1 87,33 Z" />
+    <path android:fillColor="#CDBFF5"
+        android:pathData="M73,22 L87,38 L76,38 A3,3 0 0 1 73,35 Z" />
+    <!-- Z protagonista lavanda, trazo redondeado -->
+    <path android:fillColor="#CDBFF5"
+        android:pathData="M42,36 H72 A5,5 0 0 1 75,44 L55,60 H72 A5,5 0 0 1 72,70 H42 A5,5 0 0 1 39,62 L59,46 H42 A5,5 0 0 1 42,36 Z" />
+    <!-- insignia play de GIF menta -->
+    <path android:fillColor="#B9E8C9"
+        android:pathData="M74,62 H84 A5,5 0 0 1 89,67 V77 A5,5 0 0 1 84,82 H74 A5,5 0 0 1 69,77 V67 A5,5 0 0 1 74,62 Z" />
+    <path android:fillColor="#3D4A63"
+        android:pathData="M76,67 L83,72 L76,77 Z" />
 </vector>

@@ -161,10 +161,6 @@ public final class LinkParser {
     }
 
     /** ¿El JSON de syndication trae media de vídeo/GIF? */
-    public static boolean syndicationHasVideo(String json) {
-        return json != null && (json.contains("\"animated_gif\"")
-                || json.contains("\"video_info\""));
-    }
 
     /**
      * Token del embed syndication, derivado del id como hace el widget

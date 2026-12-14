@@ -7,10 +7,13 @@ import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.Outline;
@@ -41,6 +44,16 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebViewClient;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceResponse;
+import android.webkit.ValueCallback;
+import android.content.ClipData;
+import android.content.ComponentName;
+import android.content.pm.ShortcutInfo;
+import android.content.pm.ShortcutManager;
+import android.graphics.drawable.Icon;
+import android.content.ClipboardManager;
 import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.EditText;
@@ -54,6 +67,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.InputStream;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -75,12 +89,15 @@ import java.util.concurrent.Executors;
  */
 public class MainActivity extends Activity {
     // Paleta blanca pastel aprobada: nada oscuro ni colores vivos.
+    // Blanco pastel redondito (diseño v1.4.x que le gustaba a Z), con
+    // pulido sutil: bordes un pelín más definidos y texto algo más
+    // oscuro para leer mejor, sin pasar al gris serio de la v1.5.0.
     private static final int COL_BG = 0xFFFFFFFF;
     private static final int COL_SURFACE = 0xFFF7FBFD;
     private static final int COL_SURFACE2 = 0xFFF2F7FB;
-    private static final int COL_BORDER = 0xFFD6E6F2;
+    private static final int COL_BORDER = 0xFFDCE9F2;
     private static final int COL_TEXT = 0xFF3D4A63;
-    private static final int COL_MUTED = 0xFFA7B2C4;
+    private static final int COL_MUTED = 0xFF8A99B0;
     private static final int COL_BLUE = 0xFFA8DCF7;
     private static final int COL_BLUE_LIGHT = 0xFFD6F0FD;
     private static final int COL_BLUE_TEXT = 0xFF2F6F96;
@@ -92,10 +109,12 @@ public class MainActivity extends Activity {
     private static final int COL_MINT = 0xFFCDEEDA;
     private static final int COL_MINT_STRONG = 0xFFB9E8C9;
     private static final int COL_MINT_TEXT = 0xFF1F7A44;
-    private static final int COL_MINT_TEXT2 = 0xFF2F7A4D;
-    private static final int[] CHIP_BG = {COL_BLUE, COL_PEACH, COL_LAV, COL_MINT};
-    private static final int[] CHIP_TEXT = {
-            COL_BLUE_TEXT, COL_PEACH_TEXT, COL_LAV_TEXT, COL_MINT_TEXT2};
+    private static final int COL_MINT_TEXT2 = 0xFF1F7A44;
+    private static final int COL_PINK = 0xFFFFD6DD;
+    private static final int COL_PINK_TEXT = 0xFF8A2F42;
+    private static final int VERSION_CODE = 16;
+    private static final String REPORT_URL =
+            "https://github.com/z1-Ezz/meme-stickers/issues/new";
 
     private static final int FILTER_TODO = 0, FILTER_HOY = 1, FILTER_AYER = 2, FILTER_SEMANA = 3;
     private static final int REQ_WHATSAPP = 200;
@@ -108,7 +127,16 @@ public class MainActivity extends Activity {
     private GifLibrary gifLibrary;
     private GifImporter gifImporter;
     private LocalFolderStore localFolderStore;
+    private ExportedStore exportedStore;
+    private ExportedReconstructor exportedReconstructor;
+    private boolean reconstructionToastShown = false;
     private final ExecutorService net = Executors.newSingleThreadExecutor();
+    /** Trabajo pesado local (importar, crear carpetas, escanear). */
+    private final ExecutorService work = Executors.newSingleThreadExecutor();
+    /** Sube al cambiar de tablero/borrar caché: invalida cargas en curso. */
+    private volatile int boardGeneration = 0;
+    private List<Pin> pendingExportedPins;
+    private List<GifIndex.Item> pendingExportedGifs;
     private final Handler main = new Handler(Looper.getMainLooper());
 
     private final List<Pin> pins = new ArrayList<>();
@@ -123,8 +151,11 @@ public class MainActivity extends Activity {
     private String nameStickers = Config.DEFAULT_PACK_NAME;
     private String nameGif = Config.DEFAULT_GIF_PACK_NAME;
     private boolean importing = false;
-    private final java.util.Map<String, Drawable> gifDrawableCache =
-            new java.util.HashMap<>();
+    private final android.util.LruCache<String, Drawable> gifDrawableCache =
+            new android.util.LruCache<>(24);
+    private long dayStartCache = -1L;
+    private static final SimpleDateFormat DATE_FORMAT =
+            new SimpleDateFormat("d MMM yyyy", new Locale("es", "ES"));
 
     private GridView grid;
     private PinAdapter adapter;
@@ -174,15 +205,26 @@ public class MainActivity extends Activity {
         gifLibrary = new GifLibrary(this);
         gifImporter = new GifImporter(this, gifLibrary);
         localFolderStore = new LocalFolderStore(this);
+        exportedStore = new ExportedStore(this);
+        exportedReconstructor = new ExportedReconstructor(
+                this, imageLoader, packStore, gifLibrary, exportedStore);
         pins.addAll(store.load());
         gifs.addAll(gifLibrary.list());
-        nameStickers = store.getBoard().slug + " de " + Config.PUBLISHER;
+        if (store.hasBoard()) {
+            nameStickers = store.getBoard().slug + " de " + Config.PUBLISHER;
+        }
         setContentView(buildUi());
         nameInput.setText(nameStickers);
         updateAll();
         if (localFolderStore.hasFolders()) scanLocalFolders(false);
-        handleShareIntent(getIntent());
-        if (pins.isEmpty()) {
+        scheduleExportedReconstruction();
+        boolean shared = handleShareIntent(getIntent());
+        // Borrado automático de caché si toca (periodo o tamaño).
+        maybeAutoClearCache();
+        boolean firstRun = maybeShowWelcomeOrNews(shared);
+        if (!store.hasBoard()) {
+            if (!shared && !firstRun) showWelcome();
+        } else if (pins.isEmpty()) {
             fetchRss(true);
         } else {
             fetchRss(false); // refresco silencioso de los recientes
@@ -196,14 +238,26 @@ public class MainActivity extends Activity {
         handleShareIntent(intent);
     }
 
+    @Override
+    protected void onDestroy() {
+        boardGeneration++;
+        net.shutdownNow();
+        work.shutdownNow();
+        if (imageLoader != null) imageLoader.shutdown();
+        if (exportedReconstructor != null) exportedReconstructor.shutdown();
+        gifDrawableCache.evictAll();
+        super.onDestroy();
+    }
+
     /** Enlace compartido a la app (p. ej. desde X): modo GIF e importar. */
-    private void handleShareIntent(Intent intent) {
-        if (intent == null || !Intent.ACTION_SEND.equals(intent.getAction())) return;
+    private boolean handleShareIntent(Intent intent) {
+        if (intent == null || !Intent.ACTION_SEND.equals(intent.getAction())) return false;
         String text = intent.getStringExtra(Intent.EXTRA_TEXT);
-        if (text == null || LinkParser.extractFirstUrl(text) == null) return;
+        if (text == null || LinkParser.extractFirstUrl(text) == null) return false;
         modeGif = true;
         updateAll();
         importLink(text);
+        return true;
     }
 
     // ---------- UI ----------
@@ -237,30 +291,30 @@ public class MainActivity extends Activity {
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(14), dp(12), dp(14), dp(8));
+        header.setPadding(dp(16), dp(14), dp(16), dp(10));
         TextView plusBtn = new TextView(this);
         plusBtn.setText("⋯");
-        plusBtn.setTextColor(COL_BLUE_TEXT);
+        plusBtn.setTextColor(COL_MUTED);
         plusBtn.setTextSize(20);
         plusBtn.setTypeface(Typeface.DEFAULT_BOLD);
         plusBtn.setGravity(Gravity.CENTER);
-        plusBtn.setBackground(rounded(COL_BLUE, 99, 0, 0));
+        plusBtn.setBackground(rounded(COL_BLUE_LIGHT, 99, 0, 0));
         plusBtn.setContentDescription("Abrir opciones");
         plusBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { openDrawer(); }
         });
-        header.addView(plusBtn, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        header.addView(plusBtn, new LinearLayout.LayoutParams(dp(36), dp(36)));
         LinearLayout headerTexts = new LinearLayout(this);
         headerTexts.setOrientation(LinearLayout.VERTICAL);
         headerTexts.setPadding(dp(12), 0, 0, 0);
         TextView headerSmall = new TextView(this);
         headerSmall.setText("Tu tablero");
         headerSmall.setTextColor(COL_MUTED);
-        headerSmall.setTextSize(12);
+        headerSmall.setTextSize(11);
         headerTexts.addView(headerSmall);
         boardTitle = new TextView(this);
         boardTitle.setTextColor(COL_TEXT);
-        boardTitle.setTextSize(19);
+        boardTitle.setTextSize(20);
         boardTitle.setTypeface(Typeface.DEFAULT_BOLD);
         boardTitle.setSingleLine(true);
         headerTexts.addView(boardTitle);
@@ -272,7 +326,13 @@ public class MainActivity extends Activity {
         LinearLayout chips = new LinearLayout(this);
         chipsRow = chips;
         chips.setOrientation(LinearLayout.HORIZONTAL);
-        chips.setPadding(dp(14), dp(2), dp(14), dp(4));
+        chips.setPadding(0, 0, 0, 0);
+        LinearLayout.LayoutParams chipsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        chipsLp.leftMargin = dp(16); chipsLp.rightMargin = dp(16);
+        chipsLp.bottomMargin = dp(4);
+        chips.setLayoutParams(chipsLp);
         String[] labels = {"Todo", "Hoy", "Ayer", "7 días"};
         for (int i = 0; i < labels.length; i++) {
             final int f = i;
@@ -313,7 +373,7 @@ public class MainActivity extends Activity {
         linkInput.setHintTextColor(COL_MUTED);
         linkInput.setTextSize(13);
         linkInput.setSingleLine(true);
-        linkInput.setBackground(rounded(COL_SURFACE2, 99, COL_PEACH_BORDER, 1));
+        linkInput.setBackground(rounded(COL_SURFACE, 99, COL_BORDER, 1));
         linkInput.setPadding(dp(14), dp(11), dp(14), dp(11));
         pasteRow.addView(linkInput, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -322,11 +382,11 @@ public class MainActivity extends Activity {
         addLinkBtn.setAllCaps(false);
         addLinkBtn.setTextSize(13);
         addLinkBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        addLinkBtn.setTextColor(COL_PEACH_TEXT);
+        addLinkBtn.setTextColor(COL_TEXT);
         addLinkBtn.setMinHeight(0);
         addLinkBtn.setMinimumHeight(0);
         addLinkBtn.setPadding(dp(16), dp(11), dp(16), dp(11));
-        addLinkBtn.setBackground(rounded(COL_PEACH, 99, 0, 0));
+        addLinkBtn.setBackground(rounded(COL_BLUE_LIGHT, 99, 0, 0));
         LinearLayout.LayoutParams ablp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         ablp.leftMargin = dp(8);
@@ -351,11 +411,13 @@ public class MainActivity extends Activity {
         FrameLayout gridWrap = new FrameLayout(this);
         grid = new GridView(this);
         grid.setNumColumns(2);
-        grid.setHorizontalSpacing(dp(10));
-        grid.setVerticalSpacing(dp(10));
-        grid.setPadding(dp(14), dp(11), dp(14), dp(14));
+        grid.setHorizontalSpacing(dp(12));
+        grid.setVerticalSpacing(dp(12));
+        grid.setPadding(dp(16), dp(11), dp(16), dp(16));
         grid.setClipToPadding(false);
         grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
+        grid.setFastScrollEnabled(false);
+        grid.setScrollingCacheEnabled(false);
         adapter = new PinAdapter();
         gifAdapter = new GifAdapter();
         grid.setAdapter(adapter);
@@ -385,9 +447,9 @@ public class MainActivity extends Activity {
         LinearLayout bottomZone = new LinearLayout(this);
         bottomZone.setOrientation(LinearLayout.VERTICAL);
         bottomZone.setBackgroundColor(COL_BG);
-        bottomZone.setPadding(dp(12), dp(6), dp(12), dp(10));
+        bottomZone.setPadding(dp(16), dp(6), dp(16), dp(10));
         View bottomDivider = new View(this);
-        bottomDivider.setBackgroundColor(COL_SURFACE2);
+        bottomDivider.setBackgroundColor(COL_BORDER);
         LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
         divLp.bottomMargin = dp(6);
@@ -449,10 +511,10 @@ public class MainActivity extends Activity {
         modeBtn.setAllCaps(false);
         modeBtn.setTextSize(13);
         modeBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        modeBtn.setTextColor(COL_PEACH_TEXT);
         modeBtn.setMinHeight(0);
         modeBtn.setMinimumHeight(0);
         modeBtn.setPadding(dp(16), dp(11), dp(16), dp(11));
+        modeBtn.setTextColor(COL_PEACH_TEXT);
         modeBtn.setBackground(rounded(COL_PEACH, 99, 0, 0));
         modeBtn.setContentDescription("Cambiar entre stickers y GIF");
         modeBtn.setOnClickListener(new View.OnClickListener() {
@@ -495,7 +557,10 @@ public class MainActivity extends Activity {
         drawerOverlay = buildDrawerOverlay();
         root.addView(drawerOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        helpOverlay = buildHelpOverlay();
+        // Ayuda perezosa: su contenido (decenas de vistas) se construye
+        // al abrirla por primera vez, no en el arranque.
+        helpOverlay = new FrameLayout(this);
+        helpOverlay.setVisibility(View.GONE);
         root.addView(helpOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -514,7 +579,7 @@ public class MainActivity extends Activity {
         b.setMinimumWidth(0);
         b.setPadding(dp(11), dp(4), dp(11), dp(4));
         b.setTextColor(COL_BLUE_TEXT);
-        b.setBackground(rounded(solid ? COL_BLUE : COL_SURFACE2, 99,
+        b.setBackground(rounded(solid ? COL_BLUE : COL_BLUE_LIGHT, 99,
                 solid ? COL_BLUE : COL_BORDER, 1));
         return b;
     }
@@ -572,7 +637,7 @@ public class MainActivity extends Activity {
         nameInput.setTextSize(15);
         nameInput.setSingleLine(true);
         nameInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(128)});
-        nameInput.setBackground(rounded(COL_SURFACE2, 14, COL_BORDER, 1));
+        nameInput.setBackground(rounded(COL_SURFACE2, 99, COL_BORDER, 1));
         nameInput.setPadding(dp(12), dp(11), dp(12), dp(11));
         LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -587,7 +652,10 @@ public class MainActivity extends Activity {
         createBtn.setTypeface(Typeface.DEFAULT_BOLD);
         createBtn.setTextColor(COL_MINT_TEXT);
         createBtn.setPadding(dp(12), dp(13), dp(12), dp(13));
-        createBtn.setBackground(rounded(COL_MINT_STRONG, 99, 0, 0));
+        createBtn.setBackground(rounded(COL_MINT, 99, 0, 0));
+        createBtn.setCompoundDrawablesWithIntrinsicBounds(
+                new WhatsAppIconDrawable(dp(22)), null, null, null);
+        createBtn.setCompoundDrawablePadding(dp(8));
         createBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { createPack(); }
         });
@@ -658,7 +726,7 @@ public class MainActivity extends Activity {
         final AlertDialog dialog = new AlertDialog.Builder(this)
                 .setView(box).setCancelable(false).create();
         dialog.show();
-        net.execute(new Runnable() {
+        work.execute(new Runnable() {
             @Override public void run() {
                 try {
                     GifImporter.Result result = gifImporter.importFromText(text,
@@ -682,6 +750,7 @@ public class MainActivity extends Activity {
                             selectedGifs.add(done.item.id);
                             linkInput.setText("");
                             updateAll();
+                            scheduleExportedReconstruction();
                             toast(done.alreadyExisted
                                     ? "Ese GIF ya estaba en tu biblioteca"
                                     : done.trimmedTo10s
@@ -728,7 +797,7 @@ public class MainActivity extends Activity {
     @Override
     public void onBackPressed() {
         if (helpOverlay.getVisibility() == View.VISIBLE) {
-            helpOverlay.setVisibility(View.GONE);
+            closeHelp();
         } else if (drawerOverlay.getVisibility() == View.VISIBLE) {
             closeDrawer();
         } else if (sheetOverlay.getVisibility() == View.VISIBLE) {
@@ -744,25 +813,29 @@ public class MainActivity extends Activity {
         chipsRow.setVisibility(modeGif ? View.GONE : View.VISIBLE);
         pasteColumn.setVisibility(modeGif ? View.VISIBLE : View.GONE);
         modeBtn.setText(modeGif ? "Stickers" : "▶ GIF");
-        boardTitle.setText(store.getBoard().displayName() + " 👋");
+        boardTitle.setText(store.hasBoard()
+                ? store.getBoard().displayName() : "Elige tu tablero");
         selectedText.setText(currentSelectedCount() + " seleccionados");
         if (modeGif && grid.getAdapter() != gifAdapter) grid.setAdapter(gifAdapter);
         if (!modeGif && grid.getAdapter() != adapter) grid.setAdapter(adapter);
         for (int i = 0; i < chipBtns.size(); i++) {
             Button chip = chipBtns.get(i);
             boolean on = i == filter;
-            chip.setTextColor(CHIP_TEXT[i]);
+            int[] chipBg = {COL_BLUE, COL_PEACH, COL_LAV, COL_MINT};
+            int[] chipTx = {COL_BLUE_TEXT, COL_PEACH_TEXT,
+                    COL_LAV_TEXT, COL_MINT_TEXT};
+            chip.setTextColor(chipTx[i]);
             chip.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-            chip.setBackground(rounded(CHIP_BG[i], 99,
-                    on ? CHIP_TEXT[i] : CHIP_BG[i], on ? 2 : 1));
+            chip.setBackground(rounded(chipBg[i], 99,
+                    on ? chipTx[i] : 0, on ? 2 : 0));
         }
         filtered.clear();
         long todayStart = startOfDay(0);
-        long yesterdayStart = startOfDay(-1);
-        long weekStart = startOfDay(-6);
-        List<Pin> all = new ArrayList<>(pins);
-        all.addAll(localPins);
-        PinMerge.sort(all);
+        long yesterdayStart = todayStart - 86400000L;
+        long weekStart = todayStart - 6L * 86400000L;
+        // pins y localPins ya vienen ordenados: fusión lineal, sin
+        // copiar ni ordenar todo en cada refresco/selección.
+        List<Pin> all = mergeSorted(pins, localPins);
         for (Pin p : all) {
             boolean show;
             switch (filter) {
@@ -773,8 +846,8 @@ public class MainActivity extends Activity {
             }
             if (show) filtered.add(p);
         }
-        adapter.notifyDataSetChanged();
-        gifAdapter.notifyDataSetChanged();
+        if (modeGif) gifAdapter.notifyDataSetChanged();
+        else adapter.notifyDataSetChanged();
         fab.setCount(currentSelectedCount());
         if (modeGif) {
             counterText.setText(gifs.size() + " GIF guardados");
@@ -802,17 +875,21 @@ public class MainActivity extends Activity {
             progress.setProgress(Math.min(pins.size(), total));
             if (filtered.isEmpty()) {
                 emptyText.setVisibility(View.VISIBLE);
-                emptyText.setText(loading ? "Cargando pines…"
+                emptyText.setText(!store.hasBoard()
+                        ? "Aún no has elegido tablero.\n\nAbre ⋯ para pegar "
+                                + "el enlace de uno, iniciar sesión en "
+                                + "Pinterest o mirar el ejemplo."
+                        : loading ? "Cargando pines…"
                         : pins.isEmpty() && localPins.isEmpty()
                                 ? "Todavía no hay pines cargados."
                         : "Nada de ese día en lo cargado. Carga más abajo.");
             } else {
                 emptyText.setVisibility(View.GONE);
             }
-            moreBtn.setEnabled(!loading);
+            moreBtn.setEnabled(!loading && store.hasBoard());
             moreBtn.setAlpha(moreBtn.isEnabled() ? 1f : 0.45f);
             if (!loadingAll) {
-                allBtn.setEnabled(!loading);
+                allBtn.setEnabled(!loading && store.hasBoard());
                 allBtn.setText(store.isReachedEnd() ? "Completo" : "Todo");
                 allBtn.setAlpha(allBtn.isEnabled() ? 1f : 0.45f);
             }
@@ -820,46 +897,109 @@ public class MainActivity extends Activity {
         if (sheetOverlay.getVisibility() == View.VISIBLE) updateSheetInfo();
     }
 
+    /** Fusión lineal de dos listas ya ordenadas por fecha descendente. */
+    private static List<Pin> mergeSorted(List<Pin> a, List<Pin> b) {
+        if (b.isEmpty()) return a;
+        if (a.isEmpty()) return b;
+        List<Pin> out = new ArrayList<>(a.size() + b.size());
+        int i = 0, j = 0;
+        while (i < a.size() && j < b.size()) {
+            Pin pa = a.get(i), pb = b.get(j);
+            if (pb.createdAt == 0 || (pa.createdAt != 0
+                    && pa.createdAt >= pb.createdAt)) {
+                out.add(pa); i++;
+            } else {
+                out.add(pb); j++;
+            }
+        }
+        while (i < a.size()) out.add(a.get(i++));
+        while (j < b.size()) out.add(b.get(j++));
+        return out;
+    }
+
+    /** Solo contador/FAB/panel: tocar una celda no reconstruye la rejilla. */
+    private void updateSelectionUi() {
+        selectedText.setText(currentSelectedCount() + " seleccionados");
+        fab.setCount(currentSelectedCount());
+        if (sheetOverlay.getVisibility() == View.VISIBLE) updateSheetInfo();
+    }
+
     private long startOfDay(int offsetDays) {
-        Calendar c = Calendar.getInstance();
-        c.set(Calendar.HOUR_OF_DAY, 0);
-        c.set(Calendar.MINUTE, 0);
-        c.set(Calendar.SECOND, 0);
-        c.set(Calendar.MILLISECOND, 0);
-        c.add(Calendar.DAY_OF_YEAR, offsetDays);
-        return c.getTimeInMillis();
+        long now = System.currentTimeMillis();
+        if (dayStartCache < 0 || now >= dayStartCache + 86400000L) {
+            Calendar c = Calendar.getInstance();
+            c.set(Calendar.HOUR_OF_DAY, 0);
+            c.set(Calendar.MINUTE, 0);
+            c.set(Calendar.SECOND, 0);
+            c.set(Calendar.MILLISECOND, 0);
+            dayStartCache = c.getTimeInMillis();
+        }
+        return dayStartCache + offsetDays * 86400000L;
     }
 
     private String dateLabel(long createdAt) {
         if (createdAt <= 0) return "";
-        if (createdAt >= startOfDay(0)) return "hoy";
-        if (createdAt >= startOfDay(-1)) return "ayer";
-        long days = (startOfDay(0) - createdAt) / 86400000L;
+        long today = startOfDay(0);
+        if (createdAt >= today) return "hoy";
+        if (createdAt >= today - 86400000L) return "ayer";
+        long days = (today - createdAt) / 86400000L;
         if (days < 30) return "hace " + days + "d";
-        return new SimpleDateFormat("d MMM yyyy", new Locale("es", "ES"))
-                .format(new java.util.Date(createdAt));
+        synchronized (DATE_FORMAT) {
+            return DATE_FORMAT.format(new java.util.Date(createdAt));
+        }
     }
 
     private void toast(String msg) {
         Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
     }
 
+    /**
+     * Reconstruye en segundo plano los exportados anteriores a la
+     * v1.3.1 comparando por huella visual las carpetas ya creadas con
+     * lo cargado ahora. Progresivo: se llama al abrir y cada vez que
+     * llegan pines/locales/GIF nuevos; si marca algo, refresca la
+     * rejilla y avisa una sola vez por sesión.
+     */
+    private void scheduleExportedReconstruction() {
+        if (exportedReconstructor == null) return;
+        exportedReconstructor.schedule(pins, localPins, gifs,
+                new ExportedReconstructor.Callback() {
+                    @Override public void onReconstructed(final int newlyMarked) {
+                        main.post(new Runnable() {
+                            @Override public void run() {
+                                updateAll();
+                                if (!reconstructionToastShown) {
+                                    reconstructionToastShown = true;
+                                    toast("✓ " + newlyMarked
+                                            + " exportados anteriores reconstruidos"
+                                            + " por coincidencia visual");
+                                }
+                            }
+                        });
+                    }
+                });
+    }
+
     // ---------- Carga de pines ----------
 
     private void fetchRss(final boolean initial) {
-        if (loading) return;
+        if (loading || !store.hasBoard()) return;
         loading = true;
         updateAll();
+        final int gen = boardGeneration;
         net.execute(new Runnable() {
             @Override public void run() {
                 try {
                     List<Pin> rss = client.fetchRss();
+                    if (gen != boardGeneration) return; // tablero cambiado
                     final int added = PinStore.merge(pins, rss);
                     store.save(pins);
                     main.post(new Runnable() {
                         @Override public void run() {
                             loading = false;
                             updateAll();
+                            scheduleExportedReconstruction();
+                            if (maybeAutoClearCache()) return;
                             if (initial && pins.isEmpty()) {
                                 showError("Pinterest no ha devuelto pines del tablero.",
                                         new Runnable() {
@@ -890,6 +1030,7 @@ public class MainActivity extends Activity {
 
     private void loadMore(final boolean all) {
         if (loading) return;
+        if (!store.hasBoard()) { showWelcome(); return; }
         if (store.isReachedEnd() && pins.size() >= store.getTotal() * 0.8) {
             toast("Ya está todo el tablero cargado");
             return;
@@ -917,6 +1058,7 @@ public class MainActivity extends Activity {
             allBtn.setEnabled(true);
             allBtn.setAlpha(1f);
         }
+        final int gen = boardGeneration;
         net.execute(new Runnable() {
             @Override public void run() {
                 int addedTotal = 0;
@@ -930,17 +1072,24 @@ public class MainActivity extends Activity {
                         if (!boardId.isEmpty()) store.setBoardId(boardId);
                         if (info.pinCount > 0) store.setTotal(info.pinCount);
                         if (boardId.isEmpty()) {
-                            throw new IllegalStateException("sin board_id");
+                            // Sin id no se puede paginar: error en llano,
+                            // nunca el detalle técnico crudo.
+                            throw new IllegalStateException(isLoggedIn()
+                                    ? "board-id-con-sesion" : "board-id-sin-sesion");
                         }
                     }
                     String bookmark = store.getBookmark();
                     int maxPages = all ? 60 : 12;
                     while (pages < maxPages && !cancelAll) {
+                        if (gen != boardGeneration) return;
                         PinterestClient.Page page = client.fetchPage(boardId, bookmark);
+                        if (gen != boardGeneration) return;
                         pages++;
                         int added = PinStore.merge(pins, page.pins);
                         addedTotal += added;
-                        store.save(pins);
+                        // Guardar por tandas, no serializar todo el
+                        // JSON en cada página de «Todo».
+                        if (pages % 4 == 0 || page.end) store.save(pins);
                         String prevBookmark = bookmark;
                         bookmark = page.nextBookmark;
                         store.setBookmark(bookmark);
@@ -958,12 +1107,15 @@ public class MainActivity extends Activity {
                         if (!all && addedTotal >= 50) break;
                         Thread.sleep(400);
                     }
+                    if (gen == boardGeneration) store.save(pins);
                     final int addedF = addedTotal;
                     final boolean cutF = cutShort;
                     final boolean cancelled = cancelAll;
                     main.post(new Runnable() {
                         @Override public void run() {
                             finishLoad();
+                            scheduleExportedReconstruction();
+                            if (maybeAutoClearCache()) return;
                             if (cancelled) {
                                 toast("Carga cancelada. Quedan " + pins.size() + " pines guardados.");
                             } else if (cutF && !isLoggedIn()) {
@@ -1010,10 +1162,23 @@ public class MainActivity extends Activity {
                                 return;
                             }
                             String detail = e.getMessage();
-                            showError("No se han podido cargar más pines"
-                                    + (detail != null && !detail.isEmpty()
-                                            ? " (" + detail + ")" : "")
-                                    + ". Revisa tu conexión e inténtalo otra vez.",
+                            if ("board-id-sin-sesion".equals(detail)) {
+                                pendingAfterLogin = all ? 2 : 1;
+                                offerLogin("Sin sesión, Pinterest solo deja ver "
+                                        + "los 25 pines recientes de "
+                                        + store.getBoard().displayName()
+                                        + ". Conecta tu cuenta una vez y sigo "
+                                        + "cargando desde ahí.");
+                                return;
+                            }
+                            showError("board-id-con-sesion".equals(detail)
+                                    ? "Pinterest no ha dado los datos del tablero "
+                                      + store.getBoard().displayName()
+                                      + " aun con sesión. Puede pedirte "
+                                      + "verificación o haber cortado por "
+                                      + "anti-bot; espera un poco y reintenta."
+                                    : "No se han podido cargar más pines. "
+                                      + "Revisa tu conexión e inténtalo otra vez.",
                                     new Runnable() {
                                         @Override public void run() { loadMore(all); }
                                     });
@@ -1028,6 +1193,7 @@ public class MainActivity extends Activity {
         main.post(new Runnable() {
             @Override public void run() {
                 updateAll();
+                scheduleExportedReconstruction();
                 if (loadingAll && !cancelAll) {
                     allBtn.setText("Cancelar");
                     allBtn.setEnabled(true);
@@ -1064,6 +1230,359 @@ public class MainActivity extends Activity {
 
     private void offerLogin(String msg) {
         showConnectScreen(msg);
+    }
+
+    // ---------- Primera vez y ejemplo ----------
+
+    private TextView dialogTitle(String text) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextColor(COL_TEXT);
+        t.setTextSize(20);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setPadding(0, 0, 0, dp(8));
+        return t;
+    }
+
+    private TextView dialogBody(String text) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextColor(COL_MUTED);
+        t.setTextSize(14);
+        t.setLineSpacing(dp(3), 1f);
+        t.setPadding(0, 0, 0, dp(14));
+        return t;
+    }
+
+    private Button dialogButton(String text, int bg, int fg) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextSize(15);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setTextColor(fg);
+        b.setPadding(dp(16), dp(13), dp(16), dp(13));
+        b.setBackground(rounded(bg, 99, 0, 0));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(10);
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    private LinearLayout dialogCard() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(rounded(COL_SURFACE, 16, COL_BORDER, 1));
+        card.setPadding(dp(14), dp(13), dp(14), dp(4));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(12);
+        card.setLayoutParams(lp);
+        return card;
+    }
+
+    private TextView cardTitle(String text) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextColor(COL_TEXT);
+        t.setTextSize(15);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setPadding(0, 0, 0, dp(5));
+        return t;
+    }
+
+    /**
+     * Bienvenida de primera vez: nada viene precargado. Pegar el enlace
+     * de un tablero público (con aviso del límite sin sesión) o iniciar
+     * sesión con correo para elegir entre tus tableros. También se puede
+     * mirar el ejemplo o entrar a usar carpetas locales/GIF ya guardados.
+     */
+    private void showWelcome() {
+        if (isFinishing()) return;
+        final Dialog dialog = new Dialog(this,
+                android.R.style.Theme_Material_NoActionBar);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(COL_BG);
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(dp(22), dp(28), dp(22), dp(24));
+        scroll.addView(layout);
+
+        TextView logo = new TextView(this);
+        logo.setText("Z");
+        logo.setTextColor(COL_LAV_TEXT);
+        logo.setTextSize(34);
+        logo.setTypeface(Typeface.DEFAULT_BOLD);
+        logo.setGravity(Gravity.CENTER);
+        logo.setBackground(rounded(COL_LAV, 99, COL_BORDER, 1));
+        LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(72), dp(72));
+        logoLp.gravity = Gravity.CENTER_HORIZONTAL;
+        logoLp.bottomMargin = dp(14);
+        layout.addView(logo, logoLp);
+
+        TextView title = dialogTitle("Bienvenido a Zticky");
+        title.setGravity(Gravity.CENTER);
+        layout.addView(title);
+        TextView sub = dialogBody("Elige cómo empezar. Nada viene precargado: "
+                + "tu tablero lo pones tú.");
+        sub.setGravity(Gravity.CENTER);
+        layout.addView(sub);
+        ImageView welcomeShot = new ImageView(this);
+        welcomeShot.setImageResource(R.drawable.example_screenshot);
+        welcomeShot.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        welcomeShot.setAdjustViewBounds(true);
+        welcomeShot.setContentDescription("Captura de Zticky con un tablero cargado");
+        LinearLayout.LayoutParams shotLp = new LinearLayout.LayoutParams(dp(170), dp(368));
+        shotLp.gravity = Gravity.CENTER_HORIZONTAL;
+        shotLp.bottomMargin = dp(16);
+        layout.addView(welcomeShot, shotLp);
+
+        LinearLayout linkCard = dialogCard();
+        linkCard.addView(cardTitle("Añadir un tablero"));
+        linkCard.addView(dialogBody("Pega el enlace de un tablero público "
+                + "de Pinterest."));
+        TextView warn = new TextView(this);
+        warn.setText("Sin iniciar sesión, Pinterest limita la carga "
+                + "a unos 25 pines.");
+        warn.setTextColor(COL_PEACH_TEXT);
+        warn.setTextSize(13);
+        warn.setTypeface(Typeface.DEFAULT_BOLD);
+        warn.setBackground(rounded(COL_PEACH, 12, COL_PEACH_BORDER, 1));
+        warn.setPadding(dp(11), dp(9), dp(11), dp(9));
+        LinearLayout.LayoutParams warnLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        warnLp.bottomMargin = dp(10);
+        linkCard.addView(warn, warnLp);
+        final EditText input = new EditText(this);
+        input.setHint("pinterest.com/usuario/tablero");
+        input.setSingleLine(true);
+        input.setTextColor(COL_TEXT);
+        input.setHintTextColor(COL_MUTED);
+        input.setTextSize(14);
+        input.setBackground(rounded(COL_BG, 99, COL_BORDER, 1));
+        input.setPadding(dp(14), dp(11), dp(14), dp(11));
+        LinearLayout.LayoutParams inputLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        inputLp.bottomMargin = dp(10);
+        linkCard.addView(input, inputLp);
+        Button useBoard = dialogButton("Usar este tablero", COL_BLUE, COL_BLUE_TEXT);
+        useBoard.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                BoardRef board = BoardRef.parsePasted(input.getText().toString());
+                if (board == null) {
+                    toast("No he entendido ese enlace. Prueba con la URL "
+                            + "completa del tablero.");
+                    return;
+                }
+                dialog.dismiss();
+                switchBoard(board);
+            }
+        });
+        linkCard.addView(useBoard);
+        layout.addView(linkCard);
+
+        LinearLayout loginCard = dialogCard();
+        loginCard.addView(cardTitle("Iniciar sesión en Pinterest"));
+        loginCard.addView(dialogBody("Con tu correo y contraseña tendrás "
+                + "acceso total a tus tableros y podrás cargar todos los pines."));
+        Button login = dialogButton("Iniciar sesión con correo",
+                COL_MINT, COL_MINT_TEXT);
+        login.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                dialog.dismiss();
+                pendingAfterLogin = 3;
+                showConnectScreen(null, true);
+            }
+        });
+        loginCard.addView(login);
+        layout.addView(loginCard);
+
+        Button example = dialogButton("Mira este ejemplo", COL_LAV, COL_LAV_TEXT);
+        example.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                dialog.dismiss();
+                showExample();
+            }
+        });
+        layout.addView(example);
+        Button later = dialogButton("Ahora no, usar mis carpetas y GIF",
+                COL_SURFACE2, COL_MUTED);
+        later.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { dialog.dismiss(); }
+        });
+        layout.addView(later);
+        TextView disclaimer = new TextView(this);
+        disclaimer.setText("Si inicias sesión tendrás acceso a todos tus pines "
+                + "y tableros. Si solo pegas el enlace, Pinterest te dejará "
+                + "ver 25 pines como máximo.");
+        disclaimer.setTextColor(COL_MUTED);
+        disclaimer.setTextSize(11);
+        disclaimer.setGravity(Gravity.CENTER);
+        disclaimer.setLineSpacing(dp(2), 1f);
+        layout.addView(disclaimer);
+
+        dialog.setContentView(scroll);
+        dialog.show();
+    }
+
+    /**
+     * Bienvenida solo primera vez y novedades una vez por versión.
+     * Usuarios con datos previos no ven bienvenida; instalación nueva
+     * no ve novedades tras la bienvenida.
+     */
+    private boolean maybeShowWelcomeOrNews(boolean shared) {
+        SharedPreferences prefs = getSharedPreferences("estado", MODE_PRIVATE);
+        boolean welcomeSeen = prefs.getBoolean("welcome_seen", false);
+        int lastSeen = prefs.getInt("last_seen_version", 0);
+        boolean hasData = store.hasBoard() || !pins.isEmpty() || !gifs.isEmpty()
+                || localFolderStore.hasFolders();
+        if (!welcomeSeen && !hasData && lastSeen == 0) {
+            prefs.edit().putBoolean("welcome_seen", true)
+                    .putInt("last_seen_version", VERSION_CODE).apply();
+            if (!shared) { showWelcome(); return true; }
+            return false;
+        }
+        if (!welcomeSeen && hasData) {
+            prefs.edit().putBoolean("welcome_seen", true).apply();
+        }
+        if (lastSeen != 0 && lastSeen < VERSION_CODE && !shared) {
+            prefs.edit().putInt("last_seen_version", VERSION_CODE).apply();
+            showWhatsNew();
+        } else if (lastSeen == 0) {
+            prefs.edit().putInt("last_seen_version", VERSION_CODE).apply();
+        }
+        return false;
+    }
+
+    private void showWhatsNew() {
+        if (isFinishing()) return;
+        final Dialog dialog = new Dialog(this,
+                android.R.style.Theme_Material_NoActionBar);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(COL_BG);
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(dp(24), dp(28), dp(24), dp(24));
+        scroll.addView(layout);
+        layout.addView(dialogTitle("Novedades"));
+        layout.addView(dialogBody("Esto ha cambiado en esta versión:"));
+        String[] items = {
+            "Vuelve el diseño blanco pastel de antes, con los botones "
+                    + "redonditos, un pelín más pulido.",
+            "«Tus tableros» ya no se queda sin cargar tras actualizar: "
+                    + "usa tu tablero en uso si hace falta y te dice si "
+                    + "la sesión caducó o Pinterest está limitando.",
+            "Nueva opción abajo en la barra lateral: compartir "
+                    + "Zticky por WhatsApp u otras apps con el enlace "
+                    + "de descarga en GitHub.",
+            "Nuevo «Modificar logo» en la barra lateral: elige un "
+                    + "sticker de tu tablero y queda como acceso "
+                    + "directo redondito en tu pantalla de inicio.",
+            "La Ayuda ya abre: ahora es una infografía paso a paso "
+                    + "de qué hace cada cosa.",
+            "Bienvenida la primera vez, cerrar sesión, ejemplo con "
+                    + "captura y reportar un problema, como en la "
+                    + "versión anterior."
+        };
+        for (String item : items) {
+            TextView t = new TextView(this);
+            t.setText("•  " + item);
+            t.setTextColor(COL_TEXT);
+            t.setTextSize(14);
+            t.setLineSpacing(dp(3), 1f);
+            t.setPadding(0, 0, 0, dp(10));
+            layout.addView(t);
+        }
+        Button ok = dialogButton("Entendido", COL_BLUE_LIGHT, COL_BLUE_TEXT);
+        ok.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { dialog.dismiss(); }
+        });
+        layout.addView(ok);
+        dialog.setContentView(scroll);
+        dialog.show();
+    }
+
+    /**
+     * Ejemplo de la barra lateral: captura de cómo se ve Zticky con
+     * el tablero de memes de Z, su enlace y botón para probarlo. Es solo
+     * un ejemplo: no se carga nada hasta que el usuario lo pide.
+     */
+    private void showExample() {
+        final Dialog dialog = new Dialog(this,
+                android.R.style.Theme_Material_NoActionBar);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(COL_BG);
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(dp(22), dp(26), dp(22), dp(24));
+        scroll.addView(layout);
+
+        layout.addView(dialogTitle("Así funciona"));
+        layout.addView(dialogBody("Este es el tablero de memes de Z, como "
+                + "ejemplo de cómo se ve Zticky con un tablero cargado."));
+
+        // Captura de pantalla de la app con ese tablero cargado,
+        // en un marco de móvil sutil. Sin interpretación gráfica.
+        FrameLayout shotFrame = new FrameLayout(this);
+        shotFrame.setBackground(rounded(COL_SURFACE, 28, COL_BORDER, 1));
+        shotFrame.setPadding(dp(8), dp(8), dp(8), dp(8));
+        ImageView shot = new ImageView(this);
+        shot.setImageResource(R.drawable.example_screenshot);
+        shot.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        shot.setAdjustViewBounds(true);
+        shot.setContentDescription(
+                "Captura de Zticky con el tablero de ejemplo cargado");
+        shotFrame.addView(shot, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams shotLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        shotLp.bottomMargin = dp(14);
+        layout.addView(shotFrame, shotLp);
+
+        TextView link = new TextView(this);
+        link.setText(Config.EXAMPLE_URL.replace("https://www.", ""));
+        link.setTextColor(COL_BLUE_TEXT);
+        link.setTextSize(14);
+        link.setTypeface(Typeface.DEFAULT_BOLD);
+        link.setPadding(0, 0, 0, dp(14));
+        layout.addView(link);
+
+        Button tryIt = dialogButton("Probar con este tablero",
+                COL_BLUE, COL_BLUE_TEXT);
+        tryIt.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                dialog.dismiss();
+                switchBoard(BoardRef.exampleBoard());
+            }
+        });
+        layout.addView(tryIt);
+        Button open = dialogButton("Abrir el enlace", COL_SURFACE2, COL_TEXT);
+        open.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW,
+                            Uri.parse(Config.EXAMPLE_URL)));
+                } catch (ActivityNotFoundException e) {
+                    toast("No hay navegador para abrir el enlace.");
+                }
+            }
+        });
+        layout.addView(open);
+        Button close = dialogButton("Cerrar", COL_SURFACE2, COL_MUTED);
+        close.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { dialog.dismiss(); }
+        });
+        layout.addView(close);
+
+        dialog.setContentView(scroll);
+        dialog.show();
     }
 
     /**
@@ -1112,14 +1631,18 @@ public class MainActivity extends Activity {
         TextView body = new TextView(this);
         body.setText("Entra con tu cuenta para cargar todos tus pines y elegir "
                 + "tablero. La sesión queda solo en tu móvil; la app no ve tu "
-                + "contraseña.");
+                + "contraseña.\n\nSolo correo y contraseña. Entrar con "
+                + "Google no funciona dentro de la app. Si tu cuenta se "
+                + "creó con Google, pon una contraseña de Pinterest desde "
+                + "«¿Olvidaste tu contraseña?» o desde los ajustes de "
+                + "Pinterest en el navegador.");
         body.setTextColor(COL_MUTED);
         body.setTextSize(15);
         body.setLineSpacing(dp(3), 1f);
         body.setPadding(0, 0, 0, dp(20));
         layout.addView(body);
         Button login = new Button(this);
-        login.setText("Iniciar sesión en Pinterest");
+        login.setText("Iniciar sesión con correo");
         login.setTextColor(COL_BLUE_TEXT);
         login.setTextSize(16);
         login.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1200,6 +1723,22 @@ public class MainActivity extends Activity {
         closeX.setContentDescription("Cancelar inicio de sesión");
         bar.addView(closeX);
         layout.addView(bar);
+        final TextView loginState = new TextView(this);
+        loginState.setText("Cargando Pinterest…");
+        loginState.setTextColor(COL_BLUE_TEXT);
+        loginState.setTextSize(13);
+        loginState.setBackgroundColor(COL_BLUE_LIGHT);
+        loginState.setPadding(dp(16), dp(7), dp(16), dp(7));
+        layout.addView(loginState);
+        TextView onlyMail = new TextView(this);
+        onlyMail.setText("Solo correo y contraseña. Entrar con Google "
+                + "no funciona dentro de la app.");
+        onlyMail.setTextColor(COL_PEACH_TEXT);
+        onlyMail.setTextSize(13);
+        onlyMail.setTypeface(Typeface.DEFAULT_BOLD);
+        onlyMail.setBackgroundColor(COL_PEACH);
+        onlyMail.setPadding(dp(16), dp(8), dp(16), dp(8));
+        layout.addView(onlyMail);
 
         final FrameLayout webWrap = new FrameLayout(this);
         final WebView web = new WebView(this);
@@ -1207,6 +1746,15 @@ public class MainActivity extends Activity {
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
+        // UA de Chrome móvil real, sin la marca «wv» de WebView: con la
+        // de serie Pinterest servía página en blanco en el Pixel de Z.
+        settings.setUserAgentString(PinterestClient.WEB_UA);
+        settings.setLoadWithOverviewMode(true);
+        settings.setUseWideViewPort(true);
+        settings.setJavaScriptCanOpenWindowsAutomatically(true);
+        settings.setSupportMultipleWindows(true);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        settings.setMediaPlaybackRequiresUserGesture(false);
         CookieManager cm = CookieManager.getInstance();
         cm.setAcceptCookie(true);
         cm.setAcceptThirdPartyCookies(web, true);
@@ -1236,6 +1784,13 @@ public class MainActivity extends Activity {
         statusBody.setGravity(Gravity.CENTER);
         statusBody.setLineSpacing(dp(3), 1f);
         status.addView(statusBody);
+        final TextView diagView = new TextView(this);
+        diagView.setTextColor(COL_MUTED);
+        diagView.setTextSize(12);
+        diagView.setGravity(Gravity.CENTER);
+        diagView.setPadding(dp(8), dp(14), dp(8), 0);
+        diagView.setVisibility(View.GONE);
+        status.addView(diagView);
         final Button retryBtn = new Button(this);
         retryBtn.setText("Reintentar");
         retryBtn.setAllCaps(false);
@@ -1259,6 +1814,18 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT);
         clp.topMargin = dp(10);
         status.addView(cancelBtn, clp);
+        final Button copyDiagBtn = new Button(this);
+        copyDiagBtn.setText("Copiar diagnóstico");
+        copyDiagBtn.setAllCaps(false);
+        copyDiagBtn.setTextColor(COL_BLUE_TEXT);
+        copyDiagBtn.setBackground(rounded(COL_SURFACE2, 99, COL_BORDER, 1));
+        copyDiagBtn.setPadding(dp(22), dp(12), dp(22), dp(12));
+        copyDiagBtn.setVisibility(View.GONE);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        dlp.topMargin = dp(10);
+        status.addView(copyDiagBtn, dlp);
         webWrap.addView(status, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
@@ -1270,11 +1837,21 @@ public class MainActivity extends Activity {
         final boolean[] visitedLogin = {false};
         final boolean[] leftLogin = {false};
         final long[] blankSince = {0L};
+        final long[] openedAt = {System.currentTimeMillis()};
+        final boolean[] reloadedAlt = {false};
+        final boolean[] contentSeen = {false};
+        final String[] lastUrl = {""};
+        final String[] lastError = {""};
+        final String[] verifyDetail = {"sin verificar"};
+        final boolean[] googleBlocked = {false};
+        final WebView[] popupWeb = {null};
 
+        final Runnable[] cleanupRef = new Runnable[1];
         final Runnable cancel = new Runnable() {
             @Override public void run() {
                 if (finished[0]) return;
                 finished[0] = true;
+                if (cleanupRef[0] != null) cleanupRef[0].run();
                 dialog.dismiss();
                 // Volver al paso anterior, aunque quede cookie vieja.
                 showConnectScreen(null, true);
@@ -1286,10 +1863,111 @@ public class MainActivity extends Activity {
         cancelBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { cancel.run(); }
         });
+        final Runnable showDiag = new Runnable() {
+            @Override public void run() {
+                String hostPath = lastUrl[0];
+                try {
+                    android.net.Uri u = android.net.Uri.parse(lastUrl[0]);
+                    hostPath = u.getHost() + u.getPath();
+                } catch (Exception ignored) { }
+                String diag = "Diagnóstico: página " + hostPath
+                        + " · cookies de sesión: "
+                        + (PinterestClient.hasAuthCookies() ? "sí" : "no")
+                        + " · verificación: " + verifyDetail[0]
+                        + (lastError[0].isEmpty() ? "" : " · error: " + lastError[0]);
+                diagView.setText(diag);
+                diagView.setVisibility(View.VISIBLE);
+                copyDiagBtn.setVisibility(View.VISIBLE);
+                copyDiagBtn.setTag(diag);
+            }
+        };
+        copyDiagBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try {
+                    ClipboardManager cb = (ClipboardManager)
+                            getSystemService(Context.CLIPBOARD_SERVICE);
+                    cb.setPrimaryClip(ClipData.newPlainText(
+                            "diagnostico", String.valueOf(copyDiagBtn.getTag())));
+                    toast("Diagnóstico copiado");
+                } catch (Exception ignored) { }
+            }
+        });
+        final Runnable removePopup = new Runnable() {
+            @Override public void run() {
+                try {
+                    if (popupWeb[0] != null) {
+                        webWrap.removeView(popupWeb[0]);
+                        popupWeb[0].stopLoading();
+                        popupWeb[0].destroy();
+                        popupWeb[0] = null;
+                    }
+                } catch (Exception ignored) {
+                    popupWeb[0] = null;
+                }
+            }
+        };
+        // Limpieza completa del WebView al salir (sin borrar cookies:
+        // la sesión debe sobrevivir). Idempotente.
+        cleanupRef[0] = new Runnable() {
+            @Override public void run() {
+                try {
+                    removePopup.run();
+                    web.stopLoading();
+                    web.onPause();
+                    webWrap.removeView(web);
+                    web.setWebViewClient(null);
+                    web.setWebChromeClient(null);
+                    web.destroy();
+                } catch (Exception ignored) { }
+            }
+        };
+        // Google bloquea OAuth en WebViews embebidos: aviso claro en la
+        // app en vez de cargar accounts.google.com y romper el flujo.
+        final Runnable showGoogleNotice = new Runnable() {
+            @Override public void run() {
+                if (finished[0]) return;
+                googleBlocked[0] = true;
+                removePopup.run();
+                try { web.stopLoading(); } catch (Exception ignored) { }
+                spinner.setVisibility(View.GONE);
+                diagView.setVisibility(View.GONE);
+                copyDiagBtn.setVisibility(View.GONE);
+                retryBtn.setText("Entrar con correo");
+                retryBtn.setVisibility(View.VISIBLE);
+                cancelBtn.setVisibility(View.VISIBLE);
+                statusTitle.setText("Google no deja entrar así");
+                statusBody.setText("Google bloquea su inicio de sesión dentro "
+                        + "de apps como esta, así que ese botón no puede "
+                        + "completar la entrada. Entra con tu correo y "
+                        + "contraseña de Pinterest. Si tu cuenta se creó con "
+                        + "Google, pon una contraseña de Pinterest desde "
+                        + "«¿Olvidaste tu contraseña?» en el formulario o "
+                        + "desde los ajustes de Pinterest en el navegador, "
+                        + "y vuelve aquí con ese correo y esa contraseña.");
+                status.setVisibility(View.VISIBLE);
+                loginState.setText("Usa correo y contraseña de Pinterest");
+            }
+        };
+        final Runnable showBlankError = new Runnable() {
+            @Override public void run() {
+                if (finished[0] || verifying[0]) return;
+                spinner.setVisibility(View.GONE);
+                retryBtn.setVisibility(View.VISIBLE);
+                cancelBtn.setVisibility(View.VISIBLE);
+                statusTitle.setText("Pinterest no ha cargado");
+                statusBody.setText("La página de inicio de sesión se ha quedado "
+                        + "en blanco. Reinténtalo; si sigue igual, cópiame el "
+                        + "diagnóstico de abajo y me lo mandas.");
+                status.setVisibility(View.VISIBLE);
+                loginState.setText("Pinterest no ha cargado");
+                showDiag.run();
+            }
+        };
         dialog.setOnCancelListener(new DialogInterface.OnCancelListener() {
             @Override public void onCancel(DialogInterface d) {
                 if (!finished[0]) {
                     finished[0] = true;
+                    if (cleanupRef[0] != null) cleanupRef[0].run();
                     showConnectScreen(null, true);
                 }
             }
@@ -1302,6 +1980,7 @@ public class MainActivity extends Activity {
                 spinner.setVisibility(View.VISIBLE);
                 retryBtn.setVisibility(View.GONE);
                 cancelBtn.setVisibility(View.GONE);
+                loginState.setText("Verificando tu sesión…");
                 statusTitle.setText("Verificando tu sesión…");
                 statusBody.setText("Comprobando si Pinterest te ha dejado entrar.");
                 status.setVisibility(View.VISIBLE);
@@ -1320,6 +1999,7 @@ public class MainActivity extends Activity {
                             catch (InterruptedException e) { break; }
                         }
                         final int resultF = result;
+                        verifyDetail[0] = client.lastVerifyDetail();
                         main.post(new Runnable() {
                             @Override public void run() {
                                 if (finished[0]) return;
@@ -1328,6 +2008,7 @@ public class MainActivity extends Activity {
                                         || resultF == PinterestClient.SESSION_CUT) {
                                     finished[0] = true;
                                     CookieManager.getInstance().flush();
+                                    if (cleanupRef[0] != null) cleanupRef[0].run();
                                     dialog.dismiss();
                                     // Popup dentro de la app para elegir
                                     // tablero de esta sesión.
@@ -1345,6 +2026,8 @@ public class MainActivity extends Activity {
                                             + "otro dispositivo. Reinténtalo o "
                                             + "cancela con la ✕.");
                                     status.setVisibility(View.VISIBLE);
+                                    loginState.setText("No se ha podido verificar la sesión");
+                                    showDiag.run();
                                 }
                             }
                         });
@@ -1354,37 +2037,171 @@ public class MainActivity extends Activity {
         };
         retryBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
+                googleBlocked[0] = false;
+                retryBtn.setText("Reintentar");
                 status.setVisibility(View.GONE);
                 visitedLogin[0] = false;
                 leftLogin[0] = false;
                 blankSince[0] = 0L;
+                reloadedAlt[0] = false;
+                contentSeen[0] = false;
+                openedAt[0] = System.currentTimeMillis();
+                loginState.setText("Cargando Pinterest…");
                 web.loadUrl(Config.PINTEREST_LOGIN_URL);
             }
         });
 
-        // Vigilancia: cookies de sesión, salida del login, página en
-        // blanco o salto a la app de Pinterest disparan la verificación.
+        // Vigilancia desde que abre: cookies, salida del login, página
+        // en blanco (URL o contenido) y timeout sin contenido.
         final Runnable poll = new Runnable() {
             @Override public void run() {
                 if (finished[0]) return;
+                if (googleBlocked[0]) {
+                    main.postDelayed(this, 700);
+                    return;
+                }
                 String url = web.getUrl();
-                boolean blank = url == null || url.isEmpty()
+                if (url != null && !url.isEmpty()) lastUrl[0] = url;
+                boolean blankUrl = url == null || url.isEmpty()
                         || "about:blank".equals(url);
                 if (isLoggedIn()) {
                     verify.run();
-                } else if (blank && visitedLogin[0]) {
+                } else if (blankUrl && visitedLogin[0]) {
                     if (blankSince[0] == 0L) {
                         blankSince[0] = System.currentTimeMillis();
-                    } else if (System.currentTimeMillis() - blankSince[0] > 4000) {
+                    } else if (System.currentTimeMillis() - blankSince[0] > 3000) {
                         verify.run();
                     }
+                } else if (!contentSeen[0]
+                        && System.currentTimeMillis() - openedAt[0] > 45000
+                        && status.getVisibility() != View.VISIBLE) {
+                    showBlankError.run();
+                } else if (contentSeen[0]) {
+                    // Ya hay formulario: esperar a que entre (cookies/URL).
                 } else {
-                    blankSince[0] = 0L;
+                    // ¿Contenido real o blanco aunque la URL sea de login?
+                    web.evaluateJavascript(
+                            "(function(){return document.readyState+'|'+"
+                            + "(document.body?document.body.innerText.trim().length:0);})()",
+                            new ValueCallback<String>() {
+                                @Override public void onReceiveValue(String v) {
+                                    if (finished[0] || verifying[0]) return;
+                                    int len = -1;
+                                    try {
+                                        String t = v.replace("\"", "");
+                                        len = Integer.parseInt(t.substring(t.indexOf('|') + 1));
+                                    } catch (Exception ignored) { }
+                                    if (len > 20) {
+                                        contentSeen[0] = true;
+                                        blankSince[0] = 0L;
+                                        if (status.getVisibility() != View.VISIBLE) {
+                                            loginState.setText("Esperando a que entres…");
+                                        }
+                                    } else if (len >= 0) {
+                                        if (blankSince[0] == 0L) {
+                                            blankSince[0] = System.currentTimeMillis();
+                                        } else if (System.currentTimeMillis()
+                                                - blankSince[0] > 3000) {
+                                            if (isLoggedIn()) {
+                                                verify.run();
+                                            } else if (!reloadedAlt[0]) {
+                                                // Blanco en www: probar es.
+                                                reloadedAlt[0] = true;
+                                                blankSince[0] = 0L;
+                                                openedAt[0] = System.currentTimeMillis();
+                                                loginState.setText("Cargando Pinterest…");
+                                                web.loadUrl(Config.PINTEREST_LOGIN_URL_ES);
+                                            } else if (status.getVisibility() != View.VISIBLE) {
+                                                showBlankError.run();
+                                            }
+                                        }
+                                    }
+                                }
+                            });
                 }
-                if (!finished[0]) main.postDelayed(this, 700);
+                // Con contenido ya visto, vigilar despacio: solo cookies
+                // y URL, sin evaluar JS a cada paso mientras se escribe.
+                if (!finished[0]) {
+                    main.postDelayed(this, contentSeen[0] ? 2500 : 700);
+                }
             }
         };
 
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override public void onProgressChanged(WebView view, int progress) {
+                if (!finished[0] && !verifying[0] && !googleBlocked[0]
+                        && status.getVisibility() != View.VISIBLE) {
+                    loginState.setText(progress < 100
+                            ? "Cargando Pinterest… " + progress + "%"
+                            : "Esperando a que entres…");
+                }
+            }
+            @Override public boolean onCreateWindow(WebView view, boolean dialogFlag,
+                    boolean userGesture, android.os.Message resultMsg) {
+                // Ventana emergente con un WebView HIJO real añadido al
+                // contenedor. En v1.2.2 se entregaba el WebView principal
+                // (ya adjunto y en uso) como ventana hija y al tocar
+                // «Continuar con Google» la app se cerraba.
+                try {
+                    if (resultMsg == null
+                            || !(resultMsg.obj instanceof WebView.WebViewTransport)) {
+                        return false;
+                    }
+                    removePopup.run();
+                    final WebView child = new WebView(MainActivity.this);
+                    WebSettings cs = child.getSettings();
+                    cs.setJavaScriptEnabled(true);
+                    cs.setDomStorageEnabled(true);
+                    cs.setUserAgentString(PinterestClient.WEB_UA);
+                    cs.setSupportMultipleWindows(false);
+                    try {
+                        CookieManager.getInstance()
+                                .setAcceptThirdPartyCookies(child, true);
+                    } catch (Exception ignored) { }
+                    child.setWebViewClient(new WebViewClient() {
+                        @Override
+                        public boolean shouldOverrideUrlLoading(WebView v,
+                                WebResourceRequest request) {
+                            String u = request != null && request.getUrl() != null
+                                    ? request.getUrl().toString() : null;
+                            if (LoginUrlGuard.isGoogleSignIn(u)) {
+                                showGoogleNotice.run();
+                                return true;
+                            }
+                            if (!LoginUrlGuard.isHttp(u)) {
+                                removePopup.run();
+                                return true;
+                            }
+                            return false;
+                        }
+                        @Override
+                        public void onPageStarted(WebView v, String u,
+                                android.graphics.Bitmap favicon) {
+                            if (LoginUrlGuard.isGoogleSignIn(u)) {
+                                showGoogleNotice.run();
+                            }
+                        }
+                    });
+                    child.setWebChromeClient(new WebChromeClient() {
+                        @Override public void onCloseWindow(WebView window) {
+                            removePopup.run();
+                        }
+                    });
+                    popupWeb[0] = child;
+                    webWrap.addView(child, new FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT));
+                    WebView.WebViewTransport transport =
+                            (WebView.WebViewTransport) resultMsg.obj;
+                    transport.setWebView(child);
+                    resultMsg.sendToTarget();
+                    return true;
+                } catch (Exception e) {
+                    removePopup.run();
+                    return false;
+                }
+            }
+        });
         web.setWebViewClient(new WebViewClient() {
             private boolean isAuthPage(String url) {
                 if (url == null) return false;
@@ -1394,7 +2211,32 @@ public class MainActivity extends Activity {
                         || url.contains("accounts.google.");
             }
             private boolean handle(String url) {
+                try {
                 if (url == null) return false;
+                if (LoginUrlGuard.isGoogleSignIn(url)) {
+                    showGoogleNotice.run();
+                    return true;
+                }
+                lastUrl[0] = url;
+                if (url.startsWith("intent://")) {
+                    int fb = url.indexOf("browser_fallback_url=");
+                    if (fb >= 0) {
+                        try {
+                            String fallback = java.net.URLDecoder.decode(
+                                    url.substring(fb + 21).split(";")[0], "UTF-8");
+                            if (LoginUrlGuard.isGoogleSignIn(fallback)) {
+                                showGoogleNotice.run();
+                                return true;
+                            }
+                            if (fallback.startsWith("http")) {
+                                web.loadUrl(fallback);
+                                return true;
+                            }
+                        } catch (Exception ignored) { }
+                    }
+                    verify.run();
+                    return true;
+                }
                 if (!url.startsWith("http://") && !url.startsWith("https://")) {
                     // Salto a la app de Pinterest u otro esquema: la
                     // sesión puede haber quedado puesta; verificar.
@@ -1402,6 +2244,10 @@ public class MainActivity extends Activity {
                     return true;
                 }
                 return false;
+                } catch (Exception e) {
+                    // Ninguna navegación del login debe cerrar la app.
+                    return true;
+                }
             }
             @Override
             public boolean shouldOverrideUrlLoading(WebView view,
@@ -1416,6 +2262,14 @@ public class MainActivity extends Activity {
             @Override
             public void onPageStarted(WebView view, String url,
                     android.graphics.Bitmap favicon) {
+                if (LoginUrlGuard.isGoogleSignIn(url)) {
+                    showGoogleNotice.run();
+                    return;
+                }
+                if (url != null) lastUrl[0] = url;
+                if (!verifying[0] && !googleBlocked[0]) {
+                    loginState.setText("Cargando Pinterest…");
+                }
                 if (url != null && url.contains("pinterest.")) {
                     if (isAuthPage(url)) {
                         visitedLogin[0] = true;
@@ -1426,14 +2280,36 @@ public class MainActivity extends Activity {
             }
             @Override
             public void onPageFinished(WebView view, String url) {
+                hideGoogleButtons(view);
                 if (finished[0]) return;
+                if (url != null) lastUrl[0] = url;
                 if (isLoggedIn()) {
                     verify.run();
                 } else if (leftLogin[0] && url != null
                         && url.contains("pinterest.") && !isAuthPage(url)) {
-                    // Salió del login a una página de Pinterest (aunque
-                    // se quede en blanco): verificar si entró.
                     verify.run();
+                } else if (!verifying[0]
+                        && status.getVisibility() != View.VISIBLE) {
+                    loginState.setText("Esperando a que entres…");
+                }
+            }
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest request,
+                    WebResourceError error) {
+                if (request != null && request.isForMainFrame()) {
+                    lastError[0] = String.valueOf(error.getDescription());
+                    loginState.setText("Error cargando Pinterest");
+                    if (!isLoggedIn()) showBlankError.run();
+                }
+            }
+            @Override
+            public void onReceivedHttpError(WebView view,
+                    WebResourceRequest request, WebResourceResponse response) {
+                if (request != null && request.isForMainFrame()
+                        && response != null) {
+                    lastError[0] = "HTTP " + response.getStatusCode();
+                    loginState.setText("Pinterest ha respondido HTTP "
+                            + response.getStatusCode());
                 }
             }
         });
@@ -1441,6 +2317,398 @@ public class MainActivity extends Activity {
         dialog.show();
         web.loadUrl(Config.PINTEREST_LOGIN_URL);
         main.postDelayed(poll, 700);
+    }
+
+
+    /**
+     * Oculta el botón «Continuar con Google» de la página de login de
+     * Pinterest: Google bloquea su OAuth dentro de apps, así que solo
+     * correo y contraseña. Se reintenta con MutationObserver porque
+     * Pinterest pinta el formulario por JS. La interceptación de
+     * LoginUrlGuard sigue de red de seguridad anti-crash.
+     */
+    private void hideGoogleButtons(WebView web) {
+        try {
+            web.evaluateJavascript(
+                    "(function(){"
+                    + "function hide(){"
+                    + "var els=document.querySelectorAll('button,a,[role=button],div');"
+                    + "for(var i=0;i<els.length;i++){var e=els[i];"
+                    + "var t=(e.innerText||e.textContent||'').trim();"
+                    + "if(t.length>0&&t.length<60&&/google/i.test(t)"
+                    + "&&/(continuar|iniciar|entrar|sign|log|continue)/i.test(t)){"
+                    + "var n=e;for(var k=0;k<4&&n.parentElement;k++){"
+                    + "if(n.parentElement.children.length>1)break;n=n.parentElement;}"
+                    + "n.style.display='none';}}"
+                    + "var fr=document.querySelectorAll('iframe');"
+                    + "for(var j=0;j<fr.length;j++){"
+                    + "if(/google/i.test(fr[j].src||''))fr[j].style.display='none';}}"
+                    + "hide();"
+                    + "if(!window.__ztickyObs){window.__ztickyObs=1;"
+                    + "new MutationObserver(hide).observe(document.documentElement,"
+                    + "{childList:true,subtree:true});"
+                    + "setInterval(hide,1500);}"
+                    + "})()",
+                    null);
+        } catch (Exception ignored) { }
+    }
+
+    // ---------- Caché de pines: tamaño, borrado y automático ----------
+
+    private SharedPreferences cachePrefs() {
+        return getSharedPreferences("estado", MODE_PRIVATE);
+    }
+
+    private int cachePeriodDays() {
+        return cachePrefs().getInt("cache_period_days", 0);
+    }
+
+    private int cacheLimitMb() {
+        return cachePrefs().getInt("cache_limit_mb", 0);
+    }
+
+    /** Archivos de caché de pines: un JSON por tablero + el antiguo. */
+    private java.util.List<File> pinCacheFiles() {
+        java.util.List<File> out = new ArrayList<>();
+        File[] files = getFilesDir().listFiles();
+        if (files != null) {
+            for (File f : files) {
+                String n = f.getName();
+                if (f.isFile() && (n.equals("pins.json")
+                        || (n.startsWith("pins-") && n.endsWith(".json"))
+                        || (n.startsWith("pins-") && n.endsWith(".json.tmp")))) {
+                    out.add(f);
+                }
+            }
+        }
+        return out;
+    }
+
+    /** Bytes reales: JSON de pines guardados + miniaturas en disco. */
+    private long cacheSizeBytes() {
+        long total = imageLoader.diskCacheBytes();
+        for (File f : pinCacheFiles()) total += f.length();
+        return total;
+    }
+
+    /** Pines guardados en todos los tableros (conteo en los JSON). */
+    private int cachedPinCount() {
+        int total = 0;
+        for (File f : pinCacheFiles()) {
+            if (f.getName().endsWith(".tmp")) continue;
+            try {
+                byte[] buf = new byte[(int) Math.min(f.length(), 8 * 1024 * 1024)];
+                java.io.FileInputStream in = new java.io.FileInputStream(f);
+                int off = 0, n;
+                while (off < buf.length
+                        && (n = in.read(buf, off, buf.length - off)) > 0) off += n;
+                in.close();
+                String text = new String(buf, 0, off, "UTF-8");
+                int idx = 0;
+                while ((idx = text.indexOf("\"full\"", idx)) >= 0) {
+                    total++;
+                    idx += 6;
+                }
+            } catch (Exception ignored) { }
+        }
+        return Math.max(total, pins.size());
+    }
+
+    /**
+     * Borra solo la caché de pines e imágenes. No toca el tablero de
+     * Pinterest, la sesión, las carpetas locales ni la biblioteca GIF.
+     */
+    private void clearPinCache() {
+        boardGeneration++; // que ninguna carga en curso resucite la caché
+        loading = false;
+        loadingAll = false;
+        refreshing = false;
+        for (File f : pinCacheFiles()) {
+            //noinspection ResultOfMethodCallIgnored
+            f.delete();
+        }
+        imageLoader.clearDiskCache();
+        pins.clear();
+        selected.clear();
+        store.clearPaginationForAllBoards();
+        cachePrefs().edit()
+                .putLong("cache_last_clear", System.currentTimeMillis())
+                .apply();
+        updateAll();
+    }
+
+    private boolean autoClearChecking = false;
+
+    /**
+     * Si toca por periodo o por tamaño, borra la caché y recarga los
+     * recientes. El tamaño se calcula en segundo plano (listar miles de
+     * miniaturas en la UI daba tirones); si borra, recarga él mismo.
+     */
+    private boolean maybeAutoClearCache() {
+        if (autoClearChecking) return false;
+        if (cachePeriodDays() <= 0 && cacheLimitMb() <= 0) return false;
+        autoClearChecking = true;
+        work.execute(new Runnable() {
+            @Override public void run() {
+                final long size = cacheSizeBytes();
+                final boolean due = CachePolicy.shouldClear(
+                        System.currentTimeMillis(),
+                        cachePrefs().getLong("cache_last_clear", 0L),
+                        cachePeriodDays(), size, cacheLimitMb());
+                main.post(new Runnable() {
+                    @Override public void run() {
+                        autoClearChecking = false;
+                        if (!due || isFinishing()) return;
+                        clearPinCache();
+                        toast("Caché borrada automáticamente ("
+                                + CachePolicy.formatBytes(size) + ")");
+                        fetchRss(true);
+                    }
+                });
+            }
+        });
+        return false;
+    }
+
+    /** Opción de la barra lateral, con tamaño y resumen automático. */
+    private View drawerCacheItem() {
+        LinearLayout item = new LinearLayout(this);
+        item.setOrientation(LinearLayout.VERTICAL);
+        item.setPadding(dp(12), dp(11), dp(12), dp(11));
+        item.setBackground(rounded(COL_PINK, 18, 0, 0));
+        TextView label = new TextView(this);
+        label.setText("🗑  Borrar caché");
+        label.setTextColor(COL_TEXT);
+        label.setTextSize(15);
+        item.addView(label);
+        final TextView sub = new TextView(this);
+        final String auto = CachePolicy.autoSummary(cachePeriodDays(), cacheLimitMb());
+        sub.setText("Calculando tamaño…"
+                + (auto.isEmpty() ? "" : " · " + auto));
+        work.execute(new Runnable() {
+            @Override public void run() {
+                final long size = cacheSizeBytes();
+                main.post(new Runnable() {
+                    @Override public void run() {
+                        sub.setText("Ocupa " + CachePolicy.formatBytes(size)
+                                + (auto.isEmpty() ? "" : " · " + auto));
+                    }
+                });
+            }
+        });
+        sub.setTextColor(COL_MUTED);
+        sub.setTextSize(11);
+        sub.setPadding(0, dp(2), 0, 0);
+        item.addView(sub);
+        item.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                closeDrawer();
+                showCacheScreen();
+            }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(8);
+        item.setLayoutParams(lp);
+        return item;
+    }
+
+    /** Pantalla de caché: tamaño, barra, automático y borrar ahora. */
+    private void showCacheScreen() {
+        final Dialog dialog = new Dialog(this,
+                android.R.style.Theme_Material_NoActionBar);
+        final ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(COL_BG);
+        final LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(dp(22), dp(26), dp(22), dp(26));
+        scroll.addView(layout);
+
+        final Runnable render = new Runnable() {
+            @Override public void run() {
+                layout.removeAllViews();
+                TextView title = new TextView(MainActivity.this);
+                title.setText("Caché de pines");
+                title.setTextColor(COL_TEXT);
+                title.setTextSize(22);
+                title.setTypeface(Typeface.DEFAULT_BOLD);
+                title.setPadding(0, 0, 0, dp(10));
+                layout.addView(title);
+                final TextView big = new TextView(MainActivity.this);
+                big.setText("…");
+                big.setTextColor(COL_TEXT);
+                big.setTextSize(30);
+                big.setTypeface(Typeface.DEFAULT_BOLD);
+                layout.addView(big);
+                final ProgressBar bar = new ProgressBar(MainActivity.this, null,
+                        android.R.attr.progressBarStyleHorizontal);
+                final long scale = cacheLimitMb() > 0
+                        ? cacheLimitMb() * CachePolicy.MB : CachePolicy.GB;
+                bar.setMax(1000);
+                bar.setProgress(0);
+                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(10));
+                blp.topMargin = dp(8);
+                blp.bottomMargin = dp(8);
+                layout.addView(bar, blp);
+                final TextView body = new TextView(MainActivity.this);
+                body.setText("Calculando pines guardados e imágenes en el "
+                        + "móvil. Solo se borra esta caché: tu tablero de "
+                        + "Pinterest, tu sesión, tus carpetas locales y tu "
+                        + "biblioteca GIF no se tocan, y tampoco el "
+                        + "historial de stickers exportados (los que "
+                        + "salen en gris). Al refrescar, los pines se "
+                        + "vuelven a cargar.");
+                body.setTextColor(COL_MUTED);
+                body.setTextSize(14);
+                body.setLineSpacing(dp(3), 1f);
+                body.setPadding(0, 0, 0, dp(16));
+                layout.addView(body);
+                work.execute(new Runnable() {
+                    @Override public void run() {
+                        final long size = cacheSizeBytes();
+                        final int count = cachedPinCount();
+                        main.post(new Runnable() {
+                            @Override public void run() {
+                                if (big.getParent() == null) return;
+                                big.setText(CachePolicy.formatBytes(size));
+                                bar.setProgress((int) Math.min(1000,
+                                        size * 1000 / scale));
+                                body.setText(count + " pines guardados e "
+                                        + "imágenes en el móvil. Solo se borra "
+                                        + "esta caché: tu tablero de Pinterest, "
+                                        + "tu sesión, tus carpetas locales y tu "
+                                        + "biblioteca GIF no se tocan, y tampoco "
+                                        + "el historial de stickers exportados "
+                                        + "(los que salen en gris). Al refrescar, "
+                                        + "los pines se vuelven a cargar.");
+                            }
+                        });
+                    }
+                });
+
+                TextView periodLabel = new TextView(MainActivity.this);
+                periodLabel.setText("Borrar automáticamente cada");
+                periodLabel.setTextColor(COL_TEXT);
+                periodLabel.setTextSize(14);
+                periodLabel.setTypeface(Typeface.DEFAULT_BOLD);
+                periodLabel.setPadding(0, 0, 0, dp(8));
+                layout.addView(periodLabel);
+                LinearLayout periodRow = new LinearLayout(MainActivity.this);
+                periodRow.setOrientation(LinearLayout.HORIZONTAL);
+                for (final int days : CachePolicy.PERIOD_DAYS) {
+                    Button opt = cacheOption(CachePolicy.periodLabel(days),
+                            cachePeriodDays() == days, COL_BLUE, COL_BLUE_TEXT);
+                    opt.setOnClickListener(new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            SharedPreferences.Editor ed = cachePrefs().edit()
+                                    .putInt("cache_period_days", days);
+                            // El periodo cuenta desde que se activa.
+                            if (days > 0 && cachePrefs()
+                                    .getLong("cache_last_clear", 0L) == 0L) {
+                                ed.putLong("cache_last_clear",
+                                        System.currentTimeMillis());
+                            }
+                            ed.apply();
+                            run();
+                        }
+                    });
+                    periodRow.addView(opt);
+                }
+                layout.addView(periodRow);
+
+                TextView limitLabel = new TextView(MainActivity.this);
+                limitLabel.setText("O cuando llegue a");
+                limitLabel.setTextColor(COL_TEXT);
+                limitLabel.setTextSize(14);
+                limitLabel.setTypeface(Typeface.DEFAULT_BOLD);
+                limitLabel.setPadding(0, dp(16), 0, dp(8));
+                layout.addView(limitLabel);
+                LinearLayout limitRow = new LinearLayout(MainActivity.this);
+                limitRow.setOrientation(LinearLayout.HORIZONTAL);
+                for (final int mb : CachePolicy.LIMIT_MB) {
+                    Button opt = cacheOption(CachePolicy.limitLabel(mb),
+                            cacheLimitMb() == mb, COL_PEACH, COL_PEACH_TEXT);
+                    opt.setOnClickListener(new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            cachePrefs().edit()
+                                    .putInt("cache_limit_mb", mb).apply();
+                            run();
+                        }
+                    });
+                    limitRow.addView(opt);
+                }
+                layout.addView(limitRow);
+
+                Button clearNow = new Button(MainActivity.this);
+                clearNow.setText("Borrar ahora");
+                clearNow.setAllCaps(false);
+                clearNow.setTextColor(COL_PINK_TEXT);
+                clearNow.setTextSize(16);
+                clearNow.setTypeface(Typeface.DEFAULT_BOLD);
+                clearNow.setPadding(dp(16), dp(14), dp(16), dp(14));
+                clearNow.setBackground(rounded(COL_PINK, 99, 0, 0));
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+                clp.topMargin = dp(22);
+                clp.bottomMargin = dp(10);
+                clearNow.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        new AlertDialog.Builder(MainActivity.this)
+                                .setTitle("Borrar caché")
+                                .setMessage("Se borran los pines guardados "
+                                        + "en el móvil y las imágenes en "
+                                        + "caché (" + CachePolicy.formatBytes(
+                                                cacheSizeBytes())
+                                        + "). Tu tablero de Pinterest no se "
+                                        + "toca y la sesión se queda. Al "
+                                        + "refrescar se vuelven a cargar.")
+                                .setPositiveButton("Borrar caché",
+                                        new DialogInterface.OnClickListener() {
+                                            @Override public void onClick(
+                                                    DialogInterface d, int w) {
+                                                clearPinCache();
+                                                toast("Caché borrada");
+                                                run();
+                                                fetchRss(true);
+                                            }
+                                        })
+                                .setNegativeButton("Cancelar", null)
+                                .show();
+                    }
+                });
+                layout.addView(clearNow, clp);
+                Button close = smallButton("Cerrar", false);
+                close.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) { dialog.dismiss(); }
+                });
+                layout.addView(close);
+            }
+        };
+        render.run();
+        dialog.setContentView(scroll);
+        dialog.show();
+    }
+
+    /** Píldora de opción de la pantalla de caché. */
+    private Button cacheOption(String text, boolean on, int bg, int fg) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextSize(12);
+        b.setTextColor(on ? fg : COL_MUTED);
+        b.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        b.setPadding(dp(10), dp(8), dp(10), dp(8));
+        b.setBackground(rounded(on ? bg : COL_SURFACE2, 99,
+                on ? fg : COL_BORDER, on ? 2 : 1));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.rightMargin = dp(6);
+        b.setLayoutParams(lp);
+        return b;
     }
 
     // ---------- Barra lateral (⋯), ayuda y refresco ----------
@@ -1489,12 +2757,22 @@ public class MainActivity extends Activity {
     /** Igual, con símbolo a la derecha (› o ✓ verde de sesión). */
     private View drawerItem(String label, String right, int rightColor,
                             boolean highlighted, View.OnClickListener listener) {
+        return drawerItem(label, right, rightColor, highlighted,
+                highlighted ? COL_BLUE_LIGHT : COL_SURFACE,
+                highlighted ? COL_BLUE : COL_BORDER, listener);
+    }
+
+    /** Igual, con colores propios (el ejemplo va en lavanda). */
+    private View drawerItem(String label, String right, int rightColor,
+                            boolean highlighted, int bg, int border,
+                            View.OnClickListener listener) {
         LinearLayout item = new LinearLayout(this);
         item.setOrientation(LinearLayout.HORIZONTAL);
         item.setGravity(Gravity.CENTER_VERTICAL);
-        item.setPadding(dp(12), dp(13), dp(12), dp(13));
-        item.setBackground(rounded(highlighted ? COL_BLUE_LIGHT : COL_SURFACE, 16,
-                highlighted ? COL_BLUE : COL_BORDER, highlighted ? 2 : 1));
+        item.setPadding(dp(10), dp(10), dp(10), dp(10));
+        item.setMinimumHeight(dp(48));
+        item.setBackground(rounded(highlighted ? COL_BLUE_LIGHT : bg,
+                18, 0, 0));
         TextView text = new TextView(this);
         text.setText(label);
         text.setTextColor(COL_TEXT);
@@ -1509,6 +2787,7 @@ public class MainActivity extends Activity {
             symbol.setTypeface(Typeface.DEFAULT_BOLD);
             item.addView(symbol);
         }
+        item.setClickable(true);
         item.setOnClickListener(listener);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1517,30 +2796,42 @@ public class MainActivity extends Activity {
         return item;
     }
 
+    private View drawerDivider() {
+        View v = new View(this);
+        v.setBackgroundColor(COL_BORDER);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+        lp.topMargin = dp(8); lp.bottomMargin = dp(8);
+        v.setLayoutParams(lp);
+        return v;
+    }
+
     private void refreshDrawer() {
         if (drawerPanel == null) return;
         drawerPanel.removeAllViews();
         TextView title = new TextView(this);
-        title.setText("Z_stickers");
+        title.setText("Z  " + Config.APP_NAME);
         title.setTextColor(COL_TEXT);
         title.setTextSize(19);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setPadding(dp(4), dp(2), dp(4), dp(14));
         drawerPanel.addView(title);
 
-        drawerPanel.addView(drawerItem("📌 " + store.getBoard().displayName(),
+        drawerPanel.addView(drawerItem("📌  " + (store.hasBoard()
+                        ? store.getBoard().displayName() : "Tu tablero"),
                 "›", COL_MUTED, true, new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         closeDrawer();
-                        showBoards();
+                        if (store.hasBoard()) showBoards();
+                        else showWelcome();
                     }
                 }));
-        drawerPanel.addView(drawerItem("🔐 Pinterest",
+        drawerPanel.addView(drawerItem("🔐  Pinterest",
                 isLoggedIn() ? "✓" : null, COL_MINT_TEXT, false,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { accountAction(); }
                 }));
-        drawerPanel.addView(drawerItem("📁 Añadir carpeta local", false,
+        drawerPanel.addView(drawerItem("📁  Carpeta local", false,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         closeDrawer();
@@ -1552,7 +2843,7 @@ public class MainActivity extends Activity {
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
             TextView folder = new TextView(this);
-            folder.setText("📁 " + localFolderStore.folderName(treeUri));
+            folder.setText("" + localFolderStore.folderName(treeUri));
             folder.setTextColor(COL_TEXT);
             folder.setTextSize(14);
             folder.setPadding(dp(12), dp(12), dp(8), dp(12));
@@ -1582,198 +2873,832 @@ public class MainActivity extends Activity {
             rlp.bottomMargin = dp(8);
             drawerPanel.addView(row, rlp);
         }
-        drawerPanel.addView(drawerItem("↻ Refrescar tablero", false,
+        drawerPanel.addView(drawerItem("👀  Mira este ejemplo",
+                null, COL_LAV_TEXT, false, COL_LAV, COL_LAV_TEXT,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        closeDrawer();
+                        showExample();
+                    }
+                }));
+        drawerPanel.addView(drawerItem("↻  Refrescar", false,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         closeDrawer();
                         refreshBoard();
                     }
                 }));
-        drawerPanel.addView(drawerItem("❓ Ayuda", false,
+        drawerPanel.addView(drawerCacheItem());
+        drawerPanel.addView(drawerItem("❓  Ayuda", false,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         closeDrawer();
-                        helpOverlay.setVisibility(View.VISIBLE);
+                        openHelp();
                     }
                 }));
+        drawerPanel.addView(drawerDivider());
+        drawerPanel.addView(drawerItem("🎨  Modificar logo",
+                "›", COL_LAV_TEXT, false, COL_LAV, COL_LAV_TEXT,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        closeDrawer();
+                        showLogoPicker();
+                    }
+                }));
+        drawerPanel.addView(drawerItem("💬  Reportar un problema",
+                "›", COL_MUTED, false, new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        closeDrawer();
+                        openReport();
+                    }
+                }));
+        TextView opinion = new TextView(this);
+        opinion.setText("Dame tu opinión en GitHub");
+        opinion.setTextColor(COL_MUTED);
+        opinion.setTextSize(11);
+        opinion.setPadding(dp(10), 0, dp(10), dp(8));
+        drawerPanel.addView(opinion);
+        drawerPanel.addView(drawerItem("↗  Compartir Zticky",
+                "›", COL_MINT_TEXT, false, COL_MINT, COL_MINT_TEXT,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        closeDrawer();
+                        showShareOptions();
+                    }
+                }));
+        TextView shareHint = new TextView(this);
+        shareHint.setText("Enlace de descarga en GitHub");
+        shareHint.setTextColor(COL_MUTED);
+        shareHint.setTextSize(11);
+        shareHint.setPadding(dp(10), 0, dp(10), dp(8));
+        drawerPanel.addView(shareHint);
+    }
+
+    // ---------- Modificar logo (acceso directo fijado) ----------
+
+    private static final String LOGO_SHORTCUT_ID = "zticky_logo";
+
+    /** Candidato a logo: pin, imagen local o póster GIF. */
+    private static class LogoCandidate {
+        String key = "";
+        String thumbUrl = "";
+        String fullUrl = "";
+        String localUri = "";
+        String posterPath = "";
+    }
+
+    private List<LogoCandidate> logoCandidates() {
+        List<LogoCandidate> out = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        List<Pin> all = new ArrayList<>();
+        all.addAll(pins);
+        all.addAll(localPins);
+        for (Pin pin : all) {
+            if (out.size() >= 60) break;
+            LogoCandidate c = new LogoCandidate();
+            c.key = pin.key();
+            c.thumbUrl = pin.thumbUrl;
+            c.fullUrl = pin.fullUrl;
+            c.localUri = pin.localUri;
+            if (c.key == null || c.key.isEmpty() || !seen.add(c.key)) continue;
+            if (!pin.isLocal() && (c.thumbUrl == null || c.thumbUrl.isEmpty())) continue;
+            out.add(c);
+        }
+        for (GifIndex.Item item : gifs) {
+            if (out.size() >= 72) break;
+            LogoCandidate c = new LogoCandidate();
+            c.key = "gif:" + item.id;
+            c.posterPath = gifLibrary.posterFile(item).getAbsolutePath();
+            if (seen.add(c.key)) out.add(c);
+        }
+        return out;
+    }
+
+    private File customLogoFile() {
+        return new File(getFilesDir(), "logo_custom.png");
+    }
+
+    /** Bitmap redondo (círculo) a partir del recorte inteligente. */
+    private Bitmap roundLogoBitmap(Bitmap src, int size) {
+        int sampleW = Math.min(160, src.getWidth());
+        int sampleH = Math.max(1,
+                Math.round(sampleW * src.getHeight() / (float) src.getWidth()));
+        Bitmap small = Bitmap.createScaledBitmap(src, sampleW, sampleH, true);
+        int[] px = new int[sampleW * sampleH];
+        small.getPixels(px, 0, sampleW, 0, 0, sampleW, sampleH);
+        if (small != src) small.recycle();
+        int[] crop = LogoCrop.squareCrop(px, sampleW, sampleH);
+        float scaleX = src.getWidth() / (float) sampleW;
+        float scaleY = src.getHeight() / (float) sampleH;
+        int side = Math.max(1, Math.round(crop[2] * Math.min(scaleX, scaleY)));
+        side = Math.min(side, Math.min(src.getWidth(), src.getHeight()));
+        int left = Math.max(0, Math.min(src.getWidth() - side,
+                Math.round(crop[0] * scaleX)));
+        int top = Math.max(0, Math.min(src.getHeight() - side,
+                Math.round(crop[1] * scaleY)));
+        Bitmap square = Bitmap.createBitmap(src, left, top, side, side);
+        Bitmap scaled = Bitmap.createScaledBitmap(square, size, size, true);
+        if (square != scaled) square.recycle();
+        Bitmap out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(out);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setColor(Color.WHITE);
+        canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint);
+        Path clip = new Path();
+        clip.addCircle(size / 2f, size / 2f, size / 2f, Path.Direction.CW);
+        canvas.clipPath(clip);
+        canvas.drawBitmap(scaled, 0, 0, paint);
+        scaled.recycle();
+        return out;
+    }
+
+    /** Icono adaptativo 432 con el recorte a sangre y focal centrado. */
+    private Bitmap adaptiveLogoBitmap(Bitmap src) {
+        Bitmap round = roundLogoBitmap(src, 432);
+        // Fondo pastel tras el círculo por si el launcher usa otra máscara.
+        Bitmap out = Bitmap.createBitmap(432, 432, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(out);
+        canvas.drawColor(COL_LAV);
+        canvas.drawBitmap(round, 0, 0, new Paint(Paint.ANTI_ALIAS_FLAG));
+        round.recycle();
+        return out;
+    }
+
+    private Bitmap loadCandidateBitmap(LogoCandidate c) {
+        try {
+            if (c.posterPath != null && !c.posterPath.isEmpty()) {
+                return BitmapFactory.decodeFile(c.posterPath);
+            }
+            if (c.localUri != null && !c.localUri.isEmpty()) {
+                return ImageLoader.decodeUri(this, c.localUri, 1024);
+            }
+            String url = c.fullUrl != null && !c.fullUrl.isEmpty()
+                    ? c.fullUrl : c.thumbUrl;
+            return ImageLoader.downloadBitmap(url, 1024);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private void showLogoPicker() {
+        final Dialog dialog = new Dialog(this,
+                android.R.style.Theme_Material_NoActionBar);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(COL_BG);
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(dp(22), dp(26), dp(22), dp(24));
+        scroll.addView(layout);
+        layout.addView(dialogTitle("🎨 Modificar logo"));
+        layout.addView(dialogBody("Elige un sticker de tu tablero y quedará "
+                + "como acceso directo redondito en tu pantalla de inicio, "
+                + "centrado en lo importante. El logo de Zticky se queda "
+                + "en el cajón de apps: Android no deja cambiarlo por "
+                + "una imagen cualquiera."));
+
+        // Logo actual: el elegido antes o el de Zticky por defecto.
+        LinearLayout current = new LinearLayout(this);
+        current.setOrientation(LinearLayout.HORIZONTAL);
+        current.setGravity(Gravity.CENTER_VERTICAL);
+        current.setBackground(rounded(COL_SURFACE, 18, COL_BORDER, 1));
+        current.setPadding(dp(12), dp(10), dp(12), dp(10));
+        ImageView currentIcon = new ImageView(this);
+        currentIcon.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        File saved = customLogoFile();
+        String savedKey = getSharedPreferences("estado", MODE_PRIVATE)
+                .getString("logo_key", "");
+        if (saved.exists() && savedKey != null && !savedKey.isEmpty()) {
+            Bitmap bmp = BitmapFactory.decodeFile(saved.getAbsolutePath());
+            if (bmp != null) currentIcon.setImageBitmap(bmp);
+        }
+        if (currentIcon.getDrawable() == null) {
+            try {
+                currentIcon.setImageDrawable(
+                        getPackageManager().getApplicationIcon(getPackageName()));
+            } catch (Exception ignored) { }
+        }
+        current.addView(currentIcon, new LinearLayout.LayoutParams(dp(56), dp(56)));
+        TextView currentText = new TextView(this);
+        currentText.setText(savedKey != null && !savedKey.isEmpty()
+                ? "Logo actual\nTu sticker elegido"
+                : "Logo actual\nEl de Zticky por defecto");
+        currentText.setTextColor(COL_TEXT);
+        currentText.setTextSize(14);
+        currentText.setPadding(dp(12), 0, 0, 0);
+        current.addView(currentText);
+        LinearLayout.LayoutParams currentLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        currentLp.bottomMargin = dp(14);
+        layout.addView(current, currentLp);
+
+        final List<LogoCandidate> candidates = logoCandidates();
+        if (candidates.isEmpty()) {
+            layout.addView(dialogBody("Todavía no hay pines cargados. "
+                    + "Carga tu tablero primero y vuelve aquí."));
+        }
+
+        // Previa redonda grande y pequeña.
+        LinearLayout previewRow = new LinearLayout(this);
+        previewRow.setOrientation(LinearLayout.HORIZONTAL);
+        previewRow.setGravity(Gravity.CENTER | Gravity.BOTTOM);
+        final ImageView previewBig = new ImageView(this);
+        previewBig.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        LinearLayout bigBox = new LinearLayout(this);
+        bigBox.setOrientation(LinearLayout.VERTICAL);
+        bigBox.setGravity(Gravity.CENTER_HORIZONTAL);
+        bigBox.addView(previewBig, new LinearLayout.LayoutParams(dp(96), dp(96)));
+        TextView bigLabel = new TextView(this);
+        bigLabel.setText("Zticky");
+        bigLabel.setTextColor(COL_TEXT);
+        bigLabel.setTextSize(12);
+        bigLabel.setGravity(Gravity.CENTER);
+        bigBox.addView(bigLabel);
+        previewRow.addView(bigBox);
+        final ImageView previewSmall = new ImageView(this);
+        previewSmall.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        LinearLayout smallBox = new LinearLayout(this);
+        smallBox.setOrientation(LinearLayout.VERTICAL);
+        smallBox.setGravity(Gravity.CENTER_HORIZONTAL);
+        smallBox.setPadding(dp(18), 0, 0, 0);
+        smallBox.addView(previewSmall, new LinearLayout.LayoutParams(dp(52), dp(52)));
+        TextView smallLabel = new TextView(this);
+        smallLabel.setText("Zticky");
+        smallLabel.setTextColor(COL_TEXT);
+        smallLabel.setTextSize(11);
+        smallLabel.setGravity(Gravity.CENTER);
+        smallBox.addView(smallLabel);
+        previewRow.addView(smallBox);
+        LinearLayout.LayoutParams previewLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        previewLp.bottomMargin = dp(14);
+        layout.addView(previewRow, previewLp);
+
+        final Button use = dialogButton("Usar como logo", COL_LAV, COL_LAV_TEXT);
+        use.setEnabled(false);
+        use.setAlpha(0.45f);
+        final LogoCandidate[] chosen = new LogoCandidate[1];
+        final Bitmap[] chosenBitmap = new Bitmap[1];
+        final List<ImageView> cells = new ArrayList<>();
+
+        // Rejilla de 3 en 3 con los pines cargados.
+        for (int i = 0; i < candidates.size(); i += 3) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            for (int j = i; j < Math.min(i + 3, candidates.size()); j++) {
+                final LogoCandidate candidate = candidates.get(j);
+                final ImageView cell = new ImageView(this);
+                cell.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                cell.setBackground(rounded(COL_SURFACE, 16, COL_BORDER, 1));
+                cell.setPadding(dp(2), dp(2), dp(2), dp(2));
+                if (candidate.posterPath != null && !candidate.posterPath.isEmpty()) {
+                    Bitmap poster = BitmapFactory.decodeFile(candidate.posterPath);
+                    if (poster != null) cell.setImageBitmap(poster);
+                } else if (candidate.localUri != null
+                        && !candidate.localUri.isEmpty()) {
+                    imageLoader.loadUri(this, candidate.localUri, cell);
+                } else {
+                    imageLoader.load(candidate.thumbUrl, cell);
+                }
+                cell.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        for (ImageView other : cells) {
+                            other.setBackground(rounded(COL_SURFACE, 16,
+                                    COL_BORDER, 1));
+                        }
+                        cell.setBackground(rounded(COL_PEACH, 16,
+                                COL_PEACH_BORDER, 3));
+                        chosen[0] = candidate;
+                        use.setEnabled(false);
+                        use.setAlpha(0.45f);
+                        work.execute(new Runnable() {
+                            @Override public void run() {
+                                final Bitmap bmp = loadCandidateBitmap(candidate);
+                                main.post(new Runnable() {
+                                    @Override public void run() {
+                                        if (chosen[0] != candidate) return;
+                                        if (bmp == null) {
+                                            toast("No se pudo cargar ese sticker.");
+                                            return;
+                                        }
+                                        chosenBitmap[0] = bmp;
+                                        Bitmap round = roundLogoBitmap(bmp, 384);
+                                        previewBig.setImageBitmap(round);
+                                        previewSmall.setImageBitmap(round);
+                                        use.setEnabled(true);
+                                        use.setAlpha(1f);
+                                    }
+                                });
+                            }
+                        });
+                    }
+                });
+                cells.add(cell);
+                LinearLayout.LayoutParams cellLp = new LinearLayout.LayoutParams(
+                        0, dp(92), 1f);
+                cellLp.setMargins(dp(3), dp(3), dp(3), dp(3));
+                row.addView(cell, cellLp);
+            }
+            layout.addView(row);
+        }
+
+        use.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (chosen[0] == null || chosenBitmap[0] == null) return;
+                if (pinLogoShortcut(chosen[0], chosenBitmap[0])) {
+                    dialog.dismiss();
+                }
+            }
+        });
+        layout.addView(use);
+        Button revert = dialogButton("Volver al logo de Zticky",
+                COL_SURFACE2, COL_TEXT);
+        revert.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                revertLogo(dialog);
+            }
+        });
+        layout.addView(revert);
+        Button cancel = dialogButton("Cancelar", COL_SURFACE2, COL_MUTED);
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { dialog.dismiss(); }
+        });
+        layout.addView(cancel);
+        dialog.setContentView(scroll);
+        dialog.show();
+    }
+
+    /** Crea o actualiza el acceso directo fijado con el sticker. */
+    private boolean pinLogoShortcut(LogoCandidate candidate, Bitmap src) {
+        ShortcutManager manager = getSystemService(ShortcutManager.class);
+        if (manager == null || !manager.isRequestPinShortcutSupported()) {
+            toast("Tu pantalla de inicio no deja fijar accesos directos "
+                    + "desde la app. Prueba con otro launcher.");
+            return false;
+        }
+        try {
+            Bitmap adaptive = adaptiveLogoBitmap(src);
+            Intent intent = new Intent(Intent.ACTION_MAIN);
+            intent.setComponent(new ComponentName(this, MainActivity.class));
+            intent.addCategory(Intent.CATEGORY_LAUNCHER);
+            ShortcutInfo info = new ShortcutInfo.Builder(this, LOGO_SHORTCUT_ID)
+                    .setShortLabel("Zticky")
+                    .setLongLabel("Zticky")
+                    .setIcon(Icon.createWithAdaptiveBitmap(adaptive))
+                    .setIntent(intent)
+                    .build();
+            boolean alreadyPinned = false;
+            for (ShortcutInfo pinned : manager.getPinnedShortcuts()) {
+                if (LOGO_SHORTCUT_ID.equals(pinned.getId())) alreadyPinned = true;
+            }
+            // Dinámico también: así se puede actualizar y retirar.
+            List<ShortcutInfo> dynamic = new ArrayList<>();
+            dynamic.add(info);
+            manager.setDynamicShortcuts(dynamic);
+            if (alreadyPinned) {
+                manager.updateShortcuts(dynamic);
+            }
+            // Guarda elección y miniatura para «logo actual».
+            Bitmap round = roundLogoBitmap(src, 256);
+            java.io.FileOutputStream out =
+                    new java.io.FileOutputStream(customLogoFile());
+            round.compress(Bitmap.CompressFormat.PNG, 100, out);
+            out.close();
+            getSharedPreferences("estado", MODE_PRIVATE).edit()
+                    .putString("logo_key", candidate.key).apply();
+            if (alreadyPinned) {
+                toast("Acceso directo actualizado con tu sticker.");
+                return true;
+            }
+            boolean requested = manager.requestPinShortcut(info, null);
+            if (!requested) {
+                toast("Tu pantalla de inicio no aceptó fijar el acceso. "
+                        + "Inténtalo de nuevo o revisa el launcher.");
+                return false;
+            }
+            toast("Confirma en tu pantalla de inicio para fijar Zticky "
+                    + "con tu sticker.");
+            return true;
+        } catch (Exception e) {
+            toast("No se pudo crear el acceso directo: " + e.getMessage());
+            return false;
+        }
+    }
+
+    /** Olvida la elección; el acceso fijado se quita a mano. */
+    private void revertLogo(final Dialog parent) {
+        try {
+            ShortcutManager manager = getSystemService(ShortcutManager.class);
+            if (manager != null) {
+                List<String> ids = new ArrayList<>();
+                ids.add(LOGO_SHORTCUT_ID);
+                manager.removeDynamicShortcuts(ids);
+            }
+        } catch (Exception ignored) { }
+        getSharedPreferences("estado", MODE_PRIVATE).edit()
+                .remove("logo_key").apply();
+        customLogoFile().delete();
+        final Dialog dialog = new Dialog(this,
+                android.R.style.Theme_Material_NoActionBar);
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(dp(24), dp(28), dp(24), dp(24));
+        layout.setBackgroundColor(COL_BG);
+        layout.addView(dialogTitle("Logo de Zticky"));
+        layout.addView(dialogBody("Elección olvidada: el logo por defecto "
+                + "sigue en el cajón de apps. Si fijaste el acceso con "
+                + "tu sticker, Android no deja borrarlo desde la app: "
+                + "mantenlo pulsado en tu pantalla de inicio y quítalo "
+                + "desde ahí."));
+        Button ok = dialogButton("Entendido", COL_BLUE_LIGHT, COL_BLUE_TEXT);
+        ok.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                dialog.dismiss();
+                parent.dismiss();
+            }
+        });
+        layout.addView(ok);
+        dialog.setContentView(layout);
+        dialog.show();
+    }
+
+    /** Compartir la app: WhatsApp directo si está, u otras apps. */
+    private void showShareOptions() {
+        final Dialog dialog = new Dialog(this,
+                android.R.style.Theme_Material_NoActionBar);
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(dp(24), dp(28), dp(24), dp(24));
+        layout.setBackgroundColor(COL_BG);
+        layout.addView(dialogTitle("Compartir Zticky"));
+        layout.addView(dialogBody("Se comparte un texto breve con el enlace "
+                + "de descarga en GitHub. Sin datos personales."));
+        Button whatsapp = dialogButton("Compartir por WhatsApp", COL_MINT, COL_MINT_TEXT);
+        whatsapp.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                dialog.dismiss();
+                shareApp(true);
+            }
+        });
+        layout.addView(whatsapp);
+        Button other = dialogButton("Otras apps", COL_BLUE_LIGHT, COL_BLUE_TEXT);
+        other.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                dialog.dismiss();
+                shareApp(false);
+            }
+        });
+        layout.addView(other);
+        Button cancel = dialogButton("Cancelar", COL_SURFACE2, COL_TEXT);
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { dialog.dismiss(); }
+        });
+        layout.addView(cancel);
+        dialog.setContentView(layout);
+        dialog.show();
+    }
+
+    private void shareApp(boolean whatsappOnly) {
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType("text/plain");
+        send.putExtra(Intent.EXTRA_SUBJECT, "Zticky");
+        send.putExtra(Intent.EXTRA_TEXT, Config.shareText());
+        if (whatsappOnly) {
+            send.setPackage("com.whatsapp");
+            try {
+                startActivity(send);
+                return;
+            } catch (ActivityNotFoundException e) {
+                send.setPackage(null);
+                toast("WhatsApp no está instalado; elige otra app.");
+            }
+        }
+        try {
+            startActivity(Intent.createChooser(send, "Compartir Zticky"));
+        } catch (ActivityNotFoundException e) {
+            toast("No hay apps para compartir.");
+        }
+    }
+
+    private void openReport() {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(REPORT_URL)));
+        } catch (ActivityNotFoundException e) {
+            toast("No hay navegador para abrir GitHub.");
+        }
     }
 
     private void accountAction() {
         closeDrawer();
         if (isLoggedIn()) {
-            // Con sesión, un toque lleva a Tus tableros (ahí se cierra sesión).
-            showBoards();
+            showAccountOptions();
         } else {
             pendingAfterLogin = 3;
             showConnectScreen(null);
         }
     }
 
-    private FrameLayout buildHelpOverlay() {
-        FrameLayout overlay = new FrameLayout(this);
-        overlay.setVisibility(View.GONE);
-        View dim = new View(this);
-        dim.setBackgroundColor(0x333D4A63);
-        dim.setOnClickListener(new View.OnClickListener() {
+    /** Con sesión: ver tableros o cerrar sesión, bien visible. */
+    private void showAccountOptions() {
+        final Dialog dialog = new Dialog(this,
+                android.R.style.Theme_Material_NoActionBar);
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setBackgroundColor(COL_BG);
+        layout.setPadding(dp(22), dp(26), dp(22), dp(24));
+        layout.addView(dialogTitle("Pinterest"));
+        String user = store.getAccountUsername();
+        layout.addView(dialogBody("Sesión iniciada"
+                + (user.isEmpty() ? "" : " como " + user)
+                + ". Puedes ver tus tableros o cerrar la sesión."));
+        Button boards = dialogButton("Ver mis tableros",
+                COL_BLUE, COL_BLUE_TEXT);
+        boards.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                helpOverlay.setVisibility(View.GONE);
+                dialog.dismiss();
+                showBoards();
             }
         });
-        overlay.addView(dim, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        layout.addView(boards);
+        Button logout = dialogButton("Cerrar sesión de Pinterest",
+                COL_PINK, COL_PINK_TEXT);
+        logout.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                dialog.dismiss();
+                confirmLogout();
+            }
+        });
+        layout.addView(logout);
+        Button cancel = dialogButton("Cancelar", COL_SURFACE2, COL_MUTED);
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { dialog.dismiss(); }
+        });
+        layout.addView(cancel);
+        dialog.setContentView(layout);
+        dialog.show();
+    }
+
+    /** Confirmación antes de salir: qué se limpia y qué se conserva. */
+    private void confirmLogout() {
+        final Dialog dialog = new Dialog(this,
+                android.R.style.Theme_Material_NoActionBar);
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setBackgroundColor(COL_BG);
+        layout.setPadding(dp(22), dp(26), dp(22), dp(24));
+        layout.addView(dialogTitle("¿Cerrar sesión?"));
+        layout.addView(dialogBody("Se borran las cookies de Pinterest y "
+                + "el usuario guardado en este móvil. Se conservan tu "
+                + "tablero elegido, la caché, los exportados, las "
+                + "carpetas locales y tu biblioteca GIF. Sin sesión "
+                + "podrás pegar el enlace de un tablero público "
+                + "(Pinterest limita la carga a unos 25 pines) o "
+                + "volver a entrar con tu correo."));
+        Button logout = dialogButton("Sí, cerrar sesión",
+                COL_PINK, COL_PINK_TEXT);
+        logout.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                dialog.dismiss();
+                doLogout();
+            }
+        });
+        layout.addView(logout);
+        Button cancel = dialogButton("Cancelar", COL_SURFACE2, COL_MUTED);
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { dialog.dismiss(); }
+        });
+        layout.addView(cancel);
+        dialog.setContentView(layout);
+        dialog.show();
+    }
+
+    private void doLogout() {
+        PinterestClient.logout();
+        store.clearAccountUsername();
+        pendingAfterLogin = 0;
+        toast("Sesión de Pinterest cerrada");
+        refreshDrawer();
+        updateAll();
+    }
+
+    private boolean helpBuilt = false;
+
+    private void closeHelp() {
+        if (helpOverlay != null) helpOverlay.setVisibility(View.GONE);
+    }
+
+    private void openHelp() {
+        closeDrawer();
+        try {
+            if (!helpBuilt) {
+                FrameLayout built = buildHelpOverlay();
+                // Causa del fallo «Ayuda no hace nada»: el overlay
+                // interior se construía con setVisibility(GONE) y
+                // openHelp solo hacía visible el contenedor exterior,
+                // así que la ayuda quedaba invisible para siempre.
+                built.setVisibility(View.VISIBLE);
+                helpOverlay.removeAllViews();
+                helpOverlay.addView(built, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT));
+                helpBuilt = true;
+            }
+        } catch (Exception e) {
+            helpBuilt = false;
+            toast("No se pudo abrir la ayuda");
+            return;
+        }
+        helpOverlay.setVisibility(View.VISIBLE);
+        helpOverlay.bringToFront();
+        helpOverlay.requestLayout();
+    }
+
+    /** Tarjeta pastel de la infografía: número/icono, título y 1-2 líneas. */
+    private View helpCard(String badge, String title, String body,
+                          int bg, int fg) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.TOP);
+        card.setBackground(rounded(bg, 22, 0, 0));
+        card.setPadding(dp(14), dp(13), dp(14), dp(13));
+        TextView num = new TextView(this);
+        num.setText(badge);
+        num.setTextColor(fg);
+        num.setTextSize(15);
+        num.setTypeface(Typeface.DEFAULT_BOLD);
+        num.setGravity(Gravity.CENTER);
+        num.setBackground(rounded(COL_BG, 99, 0, 0));
+        card.addView(num, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setPadding(dp(12), 0, 0, 0);
+        TextView head = new TextView(this);
+        head.setText(title);
+        head.setTextColor(COL_TEXT);
+        head.setTextSize(15);
+        head.setTypeface(Typeface.DEFAULT_BOLD);
+        texts.addView(head);
+        TextView text = new TextView(this);
+        text.setText(body);
+        text.setTextColor(COL_TEXT);
+        text.setTextSize(13);
+        text.setLineSpacing(dp(2), 1f);
+        text.setPadding(0, dp(3), 0, 0);
+        texts.addView(text);
+        card.addView(texts, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(10);
+        card.setLayoutParams(lp);
+        return card;
+    }
+
+    private FrameLayout buildHelpOverlay() {
+        FrameLayout overlay = new FrameLayout(this);
+        overlay.setVisibility(View.VISIBLE);
+        overlay.setClickable(true);
+        overlay.setBackgroundColor(COL_BG);
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(COL_BG);
+        scroll.setFillViewport(true);
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(18), dp(18), dp(18), dp(28));
+
+        FrameLayout head = new FrameLayout(this);
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
         TextView title = new TextView(this);
-        title.setText("❓ Ayuda");
+        title.setText("❓  Cómo funciona Zticky");
         title.setTextColor(COL_TEXT);
-        title.setTextSize(20);
+        title.setTextSize(21);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setPadding(0, 0, 0, dp(12));
-        content.addView(title);
-        String[][] sections = {
-                {"⋯ Globito de tres puntitos",
-                        "Abre la barra lateral con las opciones de la app: tu "
-                                + "tablero, Pinterest, carpeta local, refrescar y "
-                                + "esta ayuda."},
-                {"↻ Tirar hacia abajo",
-                        "Estando arriba del todo en la rejilla, desliza hacia abajo "
-                                + "para recargar los pines más recientes del tablero "
-                                + "seleccionado. También reescanea tus carpetas locales."},
-                {"📌 Tu tablero",
-                        "La primera opción de la barra lateral muestra el tablero "
-                                + "que se sincroniza ahora mismo. Al tocarla se abre "
-                                + "«Tus tableros» para cambiarlo cuando quieras."},
-                {"🔐 Pinterest",
-                        "Con un ✓ verde si tu sesión está conectada. Sin sesión, "
-                                + "tocarla abre «Conectar Pinterest»: un botón grande "
-                                + "para iniciar sesión dentro de la app y, al entrar, "
-                                + "la app verifica la sesión y te muestra un popup "
-                                + "para elegir tablero. Tu contraseña no "
-                                + "se guarda: solo quedan las cookies de sesión en tu "
-                                + "móvil. También puedes usar un tablero público sin "
-                                + "entrar, pegando su enlace. Con sesión, tocarla "
-                                + "lleva a «Tus tableros», donde está cerrar sesión."},
-                {"🗂 Tus tableros",
-                        "Tus tableros como tarjetas con portada, buscador arriba "
-                                + "y el que está en uso marcado con ✓. Toca otro y "
-                                + "se sincroniza al momento, sin tocar ningún "
-                                + "archivo. Cada tablero guarda su propia caché, así "
-                                + "que al volver a uno anterior no pierdes lo ya "
-                                + "cargado. Abajo puedes pegar el enlace de un "
-                                + "tablero (también público, sin sesión) y cerrar "
-                                + "sesión."},
-                {"📁 Carpeta local",
-                        "Elige una carpeta de tu dispositivo con el selector del "
-                                + "sistema. Sus imágenes aparecen en la rejilla como "
-                                + "stickers seleccionables (con distintivo «local») y "
-                                + "sus GIF y vídeos cortos se importan al modo GIF. "
-                                + "Solo se concede permiso a la carpeta que elijas; "
-                                + "puedes quitarla cuando quieras desde la barra lateral."},
-                {"↻ Refrescar tablero",
-                        "Lo mismo que tirar hacia abajo, desde la barra lateral."},
-                {"Filtros por día",
-                        "Todo, Hoy, Ayer y 7 días, siempre en la misma línea, filtran por la fecha en "
-                                + "que guardaste cada pin (o la fecha del archivo local)."},
-                {"+50 y Todo",
-                        "Cargan más pines del tablero, de 50 en 50 o el tablero "
-                                + "entero, con contador de cargados sobre el total. "
-                                + "Lo cargado se guarda en el móvil."},
-                {"▶ Botón GIF",
-                        "Alterna entre stickers y GIF. En modo GIF pegas enlaces de "
-                                + "Twitter/X o directos .gif/.mp4, o compartes el enlace "
-                                + "a esta app desde X, y se convierten aquí. WhatsApp "
-                                + "separa animados y estáticos: los GIF van en su "
-                                + "propia carpeta animada. Pulsación larga para borrar "
-                                + "un GIF de la biblioteca."},
-                {"✆ Botón WhatsApp ↗",
-                        "Abre el panel para crear la carpeta con nombre (de 3 a 30 "
-                                + "stickers) y añadirla a WhatsApp por la vía oficial. "
-                                + "WhatsApp siempre te pedirá confirmar."},
-                {"⚠ Pinterest, bots y sesiones",
-                        "Sin iniciar sesión, Pinterest solo deja ver los primeros 25 "
-                                + "pines de un tablero y corta la paginación: si la app "
-                                + "se queda en 25, no es un fallo suyo.\n\n"
-                                + "Pinterest tiene un sistema anti-bot que vigila si las "
-                                + "peticiones parecen automatizadas (ritmo, cabeceras, "
-                                + "huella del navegador). Si algo le huele raro responde "
-                                + "con errores 403 o 429 y corta la carga, a veces solo "
-                                + "un rato. La app reintenta con calma, pero no puede "
-                                + "saltarse ese muro.\n\n"
-                                + "Si tu sesión está abierta a la vez en otros "
-                                + "dispositivos o navegadores, Pinterest puede pedir "
-                                + "verificación, cerrar alguna de las sesiones o dar "
-                                + "errores de acceso, y la app puede fallar al cargar "
-                                + "hasta que vuelvas a iniciar sesión en ella. No es "
-                                + "que se haya roto nada: es Pinterest protegiendo la "
-                                + "cuenta.\n\n"
-                                + "La API oficial de Pinterest (v5) no sirve para cuentas "
-                                + "personales desde septiembre de 2026: devuelve error "
-                                + "incluso para leer tus propios tableros. Por eso la "
-                                + "app usa tu sesión dentro de la propia app.\n\n"
-                                + "Usar tu propia sesión es tu decisión. Los términos de "
-                                + "Pinterest prohíben el scraping automatizado, y aunque "
-                                + "con uso ligero y solo lectura de tu propio tablero el "
-                                + "riesgo es bajo, existe la posibilidad de un bloqueo "
-                                + "temporal o incluso la desactivación de la cuenta.\n\n"
-                                + "Consejos: no abuses de refrescar ni de «Todo» varias "
-                                + "veces seguidas; si sale 403 o 429, espera un rato "
-                                + "antes de reintentar. Si la sesión caduca o Pinterest "
-                                + "corta, la app te lo dice y te lleva a «Conectar "
-                                + "Pinterest» con un botón directo, sin perder lo ya "
-                                + "cargado."},
-                {"⚖ Legal y manifiesto",
-                        "Z_stickers es una app de libre distribución y sin ánimo de "
-                                + "lucro. Apoya el código libre y abierto —licencia MIT, "
-                                + "código en GitHub para usar, estudiar, modificar y "
-                                + "compartir— y el uso de la inteligencia artificial para "
-                                + "democratizar la programación: que cualquier persona "
-                                + "pueda crear sus propias herramientas sin ser "
-                                + "programadora profesional.\n\n"
-                                + "Esta app es y siempre será gratis, sin anuncios ni "
-                                + "pagos. Las imágenes de los pines pertenecen a sus "
-                                + "autores y son para uso personal, no comercial. Sin "
-                                + "garantías: úsala bajo tu responsabilidad.\n\n"
-                                + "— Z"},
-        };
-        for (String[] section : sections) {
-            LinearLayout box = new LinearLayout(this);
-            box.setOrientation(LinearLayout.VERTICAL);
-            box.setBackground(rounded(COL_SURFACE, 16, COL_BORDER, 1));
-            box.setPadding(dp(13), dp(11), dp(13), dp(11));
-            TextView head = new TextView(this);
-            head.setText(section[0]);
-            head.setTextColor(COL_TEXT);
-            head.setTextSize(14);
-            head.setTypeface(Typeface.DEFAULT_BOLD);
-            head.setPadding(0, 0, 0, dp(4));
-            box.addView(head);
-            TextView body = new TextView(this);
-            body.setText(section[1]);
-            body.setTextColor(COL_MUTED);
-            body.setTextSize(13);
-            body.setLineSpacing(dp(2), 1f);
-            box.addView(body);
-            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
-            blp.bottomMargin = dp(9);
-            content.addView(box, blp);
-        }
-        Button close = smallButton("Cerrar", true);
-        close.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                helpOverlay.setVisibility(View.GONE);
-            }
+        titles.addView(title);
+        TextView sub = new TextView(this);
+        sub.setText("De tu tablero de Pinterest a WhatsApp, paso a paso.");
+        sub.setTextColor(COL_MUTED);
+        sub.setTextSize(13);
+        sub.setPadding(0, dp(3), dp(44), dp(14));
+        titles.addView(sub);
+        head.addView(titles);
+        TextView closeX = new TextView(this);
+        closeX.setText("✕");
+        closeX.setTextColor(COL_MUTED);
+        closeX.setTextSize(17);
+        closeX.setGravity(Gravity.CENTER);
+        closeX.setBackground(rounded(COL_SURFACE2, 99, 0, 0));
+        closeX.setContentDescription("Cerrar ayuda");
+        closeX.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { closeHelp(); }
         });
-        content.addView(close);
+        FrameLayout.LayoutParams xlp = new FrameLayout.LayoutParams(dp(40), dp(40));
+        xlp.gravity = Gravity.TOP | Gravity.END;
+        head.addView(closeX, xlp);
+        content.addView(head);
+
+        String[][] steps = {
+                {"1", "📌  Elige tu tablero",
+                        "Inicia sesión en Pinterest con correo para ver todos "
+                                + "tus tableros y pines, o pega el enlace de un "
+                                + "tablero público. Ojo: sin sesión, Pinterest "
+                                + "limita la carga a unos 25 pines."},
+                {"2", "🗂  Filtra y carga más",
+                        "Todo / Hoy / Ayer / 7 días, siempre en una línea. "
+                                + "+50 carga de 50 en 50 y Todo el tablero entero. "
+                                + "Tira hacia abajo desde arriba para refrescar."},
+                {"3", "✓  Selecciona stickers",
+                        "Toca los que quieras: borde melocotón y tick. Los que "
+                                + "ya exportaste salen en gris con «Exportado»; "
+                                + "puedes repetirlos si quieres."},
+                {"4", "💬  Crea la carpeta",
+                        "Botón WhatsApp ↗: ponle nombre (de 3 a 30 stickers) "
+                                + "y WhatsApp te pedirá confirmar la carpeta."},
+                {"5", "▶  GIF animados",
+                        "Botón ▶ GIF: pega enlaces de X/Twitter o .gif/.mp4, "
+                                + "o comparte el enlace a Zticky. Van en su "
+                                + "propia carpeta animada. Pulsación larga: borrar."},
+                {"6", "📁  Carpetas locales",
+                        "En ⋯ elige una carpeta del móvil: sus imágenes entran "
+                                + "como stickers «local» y sus GIF/vídeos al modo GIF. "
+                                + "Solo se concede permiso a esa carpeta."},
+                {"7", "🗑  Caché bajo control",
+                        "En ⋯ ves cuánto ocupan pines e imágenes guardados. "
+                                + "Borra ahora o programa el borrado cada 7/30/90 "
+                                + "días o al llegar a 100 MB–2 GB. No toca tu "
+                                + "tablero, sesión, carpetas ni exportados."},
+                {"8", "👀  Mira este ejemplo",
+                        "En ⋯, un tablero de memes de ejemplo con captura de "
+                                + "cómo se ve la app cargada. Solo se usa si tocas "
+                                + "«Probar con este tablero»; nunca viene precargado."},
+                {"9", "🔐  Tu sesión de Pinterest",
+                        "En ⋯, Pinterest lleva ✓ verde con sesión. Ahí puedes "
+                                + "ver tus tableros o cerrar sesión (con confirmación; "
+                                + "se conservan tablero, caché y exportados)."},
+                {"10", "🎨  Modificar logo",
+                        "En ⋯ elige un sticker y se crea un acceso directo en "
+                                + "tu pantalla de inicio, redondo y centrado. El "
+                                + "logo de Zticky se queda en el cajón de apps."},
+                {"11", "↗  Compartir y opinar",
+                        "Abajo en ⋯: comparte Zticky por WhatsApp u otras "
+                                + "redes con el enlace de descarga, o reporta un "
+                                + "problema y da tu opinión en GitHub."},
+        };
+        int[] bgs = {COL_BLUE_LIGHT, COL_PEACH, COL_LAV, COL_MINT, COL_PINK};
+        int[] fgs = {COL_BLUE_TEXT, COL_PEACH_TEXT, COL_LAV_TEXT,
+                COL_MINT_TEXT, COL_PINK_TEXT};
+        for (int i = 0; i < steps.length; i++) {
+            content.addView(helpCard(steps[i][0], steps[i][1], steps[i][2],
+                    bgs[i % bgs.length], fgs[i % fgs.length]));
+        }
+
+        content.addView(helpCard("⚠", "Pinterest y Google, sin sorpresas",
+                "Solo correo y contraseña: entrar con Google no funciona "
+                        + "dentro de la app (Google lo bloquea en WebViews). "
+                        + "Si tu cuenta se creó con Google, pon una contraseña "
+                        + "de Pinterest desde «¿Olvidaste tu contraseña?». "
+                        + "Tu contraseña no se guarda: solo las cookies de "
+                        + "sesión en tu móvil.\n\n"
+                        + "Pinterest puede cortar la carga si huele "
+                        + "automatización (403/429) o pedir verificación si tu "
+                        + "sesión está en otros dispositivos: espera un rato o "
+                        + "vuelve a iniciar sesión. Su API oficial no sirve "
+                        + "para cuentas personales, por eso Zticky usa tu "
+                        + "sesión. Usarla es tu decisión: sus términos prohíben "
+                        + "el scraping y, aunque el riesgo con uso ligero es "
+                        + "bajo, puede haber bloqueos temporales.",
+                COL_PEACH, COL_PEACH_TEXT));
+        content.addView(helpCard("♡", "Gratis y de código libre",
+                "Zticky es libre distribución, sin ánimo de lucro, sin "
+                        + "anuncios ni pagos: es y siempre será gratis. "
+                        + "Licencia MIT y código en GitHub, apoyando el código "
+                        + "abierto y la IA para democratizar la programación. "
+                        + "Las imágenes son de sus autores, para uso personal. "
+                        + "Sin garantías. — Z",
+                COL_MINT, COL_MINT_TEXT));
+
+        Button close = new Button(this);
+        close.setText("Cerrar");
+        close.setAllCaps(false);
+        close.setTextColor(COL_BLUE_TEXT);
+        close.setTextSize(15);
+        close.setTypeface(Typeface.DEFAULT_BOLD);
+        close.setPadding(dp(18), dp(13), dp(18), dp(13));
+        close.setBackground(rounded(COL_BLUE, 99, 0, 0));
+        close.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { closeHelp(); }
+        });
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.topMargin = dp(6);
+        content.addView(close, clp);
         scroll.addView(content);
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-        lp.topMargin = dp(36);
-        overlay.addView(scroll, lp);
+        overlay.addView(scroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
         return overlay;
     }
 
@@ -1875,6 +3800,7 @@ public class MainActivity extends Activity {
     /** Recarga desde el tablero seleccionado y reescanea carpetas locales. */
     private void refreshBoard() {
         if (refreshing || loading) return;
+        if (!modeGif && !store.hasBoard()) { showWelcome(); return; }
         if (modeGif) {
             scanLocalFolders(true);
             return;
@@ -1884,12 +3810,15 @@ public class MainActivity extends Activity {
                 + store.getBoard().displayName() + "…");
         refreshIndicator.setVisibility(View.VISIBLE);
         final BoardRef board = store.getBoard();
+        final int gen = boardGeneration;
         net.execute(new Runnable() {
             @Override public void run() {
                 int added = 0;
                 Exception failure = null;
                 try {
-                    added += PinStore.merge(pins, client.fetchRss());
+                    List<Pin> rss = client.fetchRss();
+                    if (gen != boardGeneration) return;
+                    added += PinStore.merge(pins, rss);
                 } catch (Exception e) {
                     failure = e;
                 }
@@ -1904,6 +3833,7 @@ public class MainActivity extends Activity {
                         }
                         if (!boardId.isEmpty()) {
                             PinterestClient.Page page = client.fetchPage(boardId, "");
+                            if (gen != boardGeneration) return;
                             added += PinStore.merge(pins, page.pins);
                             if (store.getBookmark().isEmpty() && !page.end) {
                                 store.setBookmark(page.nextBookmark);
@@ -1922,6 +3852,8 @@ public class MainActivity extends Activity {
                         refreshing = false;
                         refreshIndicator.setVisibility(View.GONE);
                         updateAll();
+                        scheduleExportedReconstruction();
+                        if (maybeAutoClearCache()) return;
                         if (failureF instanceof PinterestClient.HttpError) {
                             int code = ((PinterestClient.HttpError) failureF).code;
                             if (code == 401 || code == 403 || code == 429) {
@@ -1958,7 +3890,10 @@ public class MainActivity extends Activity {
     private void resumePendingAfterLogin() {
         int pending = pendingAfterLogin;
         pendingAfterLogin = 0;
-        if (pending == 1 || pending == 2) {
+        if (!store.hasBoard() && pending != 0) {
+            // Entró sin tablero previo y aún no eligió: a elegir.
+            showBoards(true);
+        } else if (pending == 1 || pending == 2) {
             store.setBookmark("");
             store.setReachedEnd(false);
             loadMore(pending == 2);
@@ -2026,7 +3961,7 @@ public class MainActivity extends Activity {
         search.setTextColor(COL_TEXT);
         search.setHintTextColor(COL_MUTED);
         search.setPadding(dp(14), dp(10), dp(14), dp(10));
-        search.setBackground(rounded(COL_SURFACE2, 99, COL_BORDER, 1));
+        search.setBackground(rounded(COL_SURFACE, 99, COL_BORDER, 1));
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -2043,6 +3978,7 @@ public class MainActivity extends Activity {
         final List<BoardRef> allBoards = new ArrayList<>();
         final boolean[] loaded = {false};
         final String[] loadError = {null};
+        final String[] loadDiag = {null};
 
         final Runnable render = new Runnable() {
             @Override public void run() {
@@ -2085,7 +4021,7 @@ public class MainActivity extends Activity {
                         retryBoards.setAllCaps(false);
                         retryBoards.setTextColor(COL_BLUE_TEXT);
                         retryBoards.setTypeface(Typeface.DEFAULT_BOLD);
-                        retryBoards.setBackground(rounded(COL_BLUE, 99, 0, 0));
+                        retryBoards.setBackground(rounded(COL_BLUE_LIGHT, 99, 0, 0));
                         retryBoards.setPadding(dp(22), dp(12), dp(22), dp(12));
                         retryBoards.setOnClickListener(new View.OnClickListener() {
                             @Override public void onClick(View v) {
@@ -2094,6 +4030,26 @@ public class MainActivity extends Activity {
                             }
                         });
                         list.addView(retryBoards);
+                        if (loadDiag[0] != null) {
+                            Button copyDiag = new Button(MainActivity.this);
+                            copyDiag.setText("Copiar diagnóstico");
+                            copyDiag.setAllCaps(false);
+                            copyDiag.setTextColor(COL_MUTED);
+                            copyDiag.setBackground(rounded(COL_SURFACE2, 99,
+                                    COL_BORDER, 1));
+                            copyDiag.setPadding(dp(22), dp(12), dp(22), dp(12));
+                            copyDiag.setOnClickListener(new View.OnClickListener() {
+                                @Override public void onClick(View v) {
+                                    copyDiagnostic(loadDiag[0]);
+                                }
+                            });
+                            LinearLayout.LayoutParams cdlp =
+                                    new LinearLayout.LayoutParams(
+                                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                                            ViewGroup.LayoutParams.WRAP_CONTENT);
+                            cdlp.topMargin = dp(8);
+                            list.addView(copyDiag, cdlp);
+                        }
                     }
                     return;
                 }
@@ -2103,14 +4059,14 @@ public class MainActivity extends Activity {
                     row.setOrientation(LinearLayout.HORIZONTAL);
                     row.setGravity(Gravity.CENTER_VERTICAL);
                     row.setPadding(dp(10), dp(9), dp(10), dp(9));
-                    row.setBackground(rounded(COL_SURFACE, 12,
+                    row.setBackground(rounded(current ? COL_BLUE_LIGHT : COL_SURFACE, 16,
                             current ? COL_BLUE : COL_BORDER, current ? 2 : 1));
                     ImageView thumb = new ImageView(MainActivity.this);
                     thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
                     thumb.setBackgroundColor(COL_BG);
                     row.addView(thumb, new LinearLayout.LayoutParams(dp(46), dp(46)));
                     if (!board.thumbUrl.isEmpty()) {
-                        imageLoader.load(board.thumbUrl, thumb);
+                        imageLoader.load(board.thumbUrl, thumb, 160);
                     }
                     LinearLayout texts = new LinearLayout(MainActivity.this);
                     texts.setOrientation(LinearLayout.VERTICAL);
@@ -2176,7 +4132,7 @@ public class MainActivity extends Activity {
         paste.setTextSize(14);
         paste.setAllCaps(false);
         paste.setPadding(dp(16), dp(12), dp(16), dp(12));
-        paste.setBackground(rounded(COL_SURFACE2, 99, COL_BORDER, 1));
+        paste.setBackground(rounded(COL_BLUE_LIGHT, 99, 0, 0));
         paste.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 dialog.dismiss();
@@ -2197,13 +4153,11 @@ public class MainActivity extends Activity {
         logout.setTextSize(14);
         logout.setAllCaps(false);
         logout.setPadding(dp(16), dp(12), dp(16), dp(12));
-        logout.setBackground(rounded(COL_SURFACE2, 99, COL_BORDER, 1));
+        logout.setBackground(rounded(COL_PINK, 99, 0, 0));
         logout.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                PinterestClient.logout();
                 dialog.dismiss();
-                toast("Sesión de Pinterest cerrada");
-                refreshDrawer();
+                confirmLogout();
             }
         });
         layout.addView(logout, new LinearLayout.LayoutParams(
@@ -2227,10 +4181,27 @@ public class MainActivity extends Activity {
         net.execute(new Runnable() {
             @Override public void run() {
                 try {
-                    final List<BoardRef> boards =
-                            client.fetchBoards(store.getBoard().username);
+                    String fallback = store.hasBoard()
+                            ? store.getBoard().username : "";
+                    final List<BoardRef> boards = client.fetchBoards(
+                            store.getAccountUsername(), fallback);
                     main.post(new Runnable() {
                         @Override public void run() {
+                            // Persistir la cuenta al listar bien: la
+                            // descubierta, o la del tablero en uso si
+                            // la lista contiene ese tablero.
+                            String discovered = client.discoveredUsername();
+                            if (!discovered.isEmpty()) {
+                                store.setAccountUsername(discovered);
+                            } else if (store.hasBoard()) {
+                                for (BoardRef b : boards) {
+                                    if (b.sameBoard(store.getBoard())) {
+                                        store.setAccountUsername(
+                                                client.boardsUsername());
+                                        break;
+                                    }
+                                }
+                            }
                             if (!dialog.isShowing()) return;
                             allBoards.clear();
                             allBoards.addAll(boards);
@@ -2242,33 +4213,29 @@ public class MainActivity extends Activity {
                     main.post(new Runnable() {
                         @Override public void run() {
                             if (!dialog.isShowing()) return;
-                            if (justLoggedIn) {
-                                // Sesión verificada pero la lista falla:
-                                // error dentro del popup, con reintentar
-                                // y pegar enlace abajo. No se cierra.
+                            String kind = e instanceof PinterestClient.BoardsException
+                                    ? ((PinterestClient.BoardsException) e).kind
+                                    : BoardListLogic.KIND_NETWORK;
+                            String diag = e instanceof PinterestClient.BoardsException
+                                    ? ((PinterestClient.BoardsException) e).diagnostic
+                                    : null;
+                            if (justLoggedIn
+                                    && !BoardListLogic.KIND_SESSION.equals(kind)) {
                                 loaded[0] = true;
-                                loadError[0] = "Sesión iniciada, pero no se ha "
-                                        + "podido cargar la lista de tableros "
-                                        + "(Pinterest puede estar cortando por "
-                                        + "anti-bot). Reintenta o pega el "
-                                        + "enlace de tu tablero abajo.";
+                                loadError[0] = BoardListLogic.userMessage(kind);
+                                loadDiag[0] = diag;
                                 render.run();
                                 return;
                             }
                             dialog.dismiss();
-                            boolean authCut = e instanceof PinterestClient.HttpError
-                                    && (((PinterestClient.HttpError) e).code == 401
-                                    || ((PinterestClient.HttpError) e).code == 403
-                                    || ((PinterestClient.HttpError) e).code == 429);
-                            if (authCut || !isLoggedIn()) {
+                            if (BoardListLogic.KIND_SESSION.equals(kind)
+                                    || !isLoggedIn()) {
                                 pendingAfterLogin = 3;
-                                showConnectScreen("Pinterest ha cortado el acceso "
-                                        + "a tus tableros. Puede que la sesión haya "
-                                        + "caducado o que te haya pedido "
-                                        + "verificación. Vuelve a entrar y te los "
-                                        + "muestro; lo ya cargado no se pierde.");
+                                showConnectScreen(
+                                        BoardListLogic.userMessage(
+                                                BoardListLogic.KIND_SESSION));
                             } else {
-                                showBoardsError();
+                                showBoardsError(kind, diag);
                             }
                         }
                     });
@@ -2277,13 +4244,23 @@ public class MainActivity extends Activity {
         });
     }
 
-    /** Error al listar tableros: mensaje llano, reintentar o pegar enlace. */
-    private void showBoardsError() {
-        new AlertDialog.Builder(this)
+    /** Copia un diagnóstico sin cookies ni datos sensibles. */
+    private void copyDiagnostic(String diag) {
+        if (diag == null) return;
+        try {
+            ClipboardManager cb = (ClipboardManager)
+                    getSystemService(CLIPBOARD_SERVICE);
+            cb.setPrimaryClip(android.content.ClipData.newPlainText(
+                    "diagnóstico Zticky", diag));
+            toast("Diagnóstico copiado");
+        } catch (Exception ignored) { }
+    }
+
+    /** Error al listar tableros, ya clasificado: reintentar, pegar o diagnóstico. */
+    private void showBoardsError(final String kind, final String diag) {
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
                 .setTitle("Tus tableros")
-                .setMessage("No se ha podido cargar la lista de tableros. "
-                        + "Revisa tu conexión, o pega el enlace del tablero "
-                        + "que quieras usar.")
+                .setMessage(BoardListLogic.userMessage(kind))
                 .setPositiveButton("Reintentar", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) {
                         showBoards();
@@ -2294,9 +4271,18 @@ public class MainActivity extends Activity {
                         manualBoardDialog("Pega el enlace de un tablero, "
                                 + "o escribe usuario/tablero:");
                     }
-                })
-                .setNegativeButton("Cerrar", null)
-                .show();
+                });
+        if (diag != null) {
+            builder.setNegativeButton("Copiar diagnóstico",
+                    new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface d, int w) {
+                            copyDiagnostic(diag);
+                        }
+                    });
+        } else {
+            builder.setNegativeButton("Cerrar", null);
+        }
+        builder.show();
     }
 
     /** Pegar enlace (o usuario/tablero) de un tablero, con o sin sesión. */
@@ -2336,8 +4322,13 @@ public class MainActivity extends Activity {
     private void switchBoard(BoardRef board) {
         if (board.sameBoard(store.getBoard())) {
             toast("Tablero: " + board.displayName());
+            refreshBoard();
             return;
         }
+        boardGeneration++; // invalida cargas del tablero anterior
+        loading = false;
+        loadingAll = false;
+        refreshing = false;
         store.setBoard(board);
         client.setBoard(board);
         pins.clear();
@@ -2347,6 +4338,7 @@ public class MainActivity extends Activity {
         nameStickers = board.slug + " de " + Config.PUBLISHER;
         if (!modeGif) nameInput.setText(nameStickers);
         updateAll();
+        scheduleExportedReconstruction();
         toast("Tablero: " + board.displayName());
         refreshBoard();
     }
@@ -2386,7 +4378,7 @@ public class MainActivity extends Activity {
      * nuevos a la biblioteca GIF (deduplicados por URI+nombre+tamaño).
      */
     private void scanLocalFolders(final boolean announce) {
-        net.execute(new Runnable() {
+        work.execute(new Runnable() {
             @Override public void run() {
                 final List<Pin> images = new ArrayList<>();
                 int imported = 0;
@@ -2428,6 +4420,7 @@ public class MainActivity extends Activity {
                         gifs.clear();
                         gifs.addAll(gifLibrary.list());
                         updateAll();
+                        scheduleExportedReconstruction();
                         if (announce) {
                             String msg = localPins.size() + " imágenes locales";
                             if (importedF > 0) msg += " · " + importedF + " GIF importados";
@@ -2483,14 +4476,15 @@ public class MainActivity extends Activity {
         }
         createBtn.setEnabled(false);
         createBtn.setText("Creando carpeta…");
-        net.execute(new Runnable() {
+        work.execute(new Runnable() {
             @Override public void run() {
                 final List<Bitmap> bitmaps = new ArrayList<>();
+                final List<Pin> included = new ArrayList<>();
                 for (Pin p : chosen) {
                     Bitmap bmp = null;
                     if (p.isLocal()) {
                         bmp = ImageLoader.decodeUri(MainActivity.this, p.localUri, 1024);
-                        if (bmp != null) bitmaps.add(bmp);
+                        if (bmp != null) { bitmaps.add(bmp); included.add(p); }
                         continue;
                     }
                     String[] urls = {
@@ -2504,8 +4498,21 @@ public class MainActivity extends Activity {
                         bmp = ImageLoader.downloadBitmap(u);
                         if (bmp != null) break;
                     }
-                    if (bmp != null) bitmaps.add(bmp);
+                    if (bmp != null) { bitmaps.add(bmp); included.add(p); }
                 }
+                // Comprimir los WebP también en fondo, no en la UI.
+                PackStore.Pack created = null;
+                Exception failure = null;
+                if (bitmaps.size() >= 3) {
+                    try {
+                        created = packStore.createPack(name, bitmaps);
+                    } catch (Exception e) {
+                        failure = e;
+                    }
+                }
+                for (Bitmap b : bitmaps) b.recycle();
+                final PackStore.Pack pack = created;
+                final Exception failureF = failure;
                 main.post(new Runnable() {
                     @Override public void run() {
                         createBtn.setEnabled(true);
@@ -2517,18 +4524,21 @@ public class MainActivity extends Activity {
                                     });
                             return;
                         }
-                        try {
-                            PackStore.Pack pack = packStore.createPack(name, bitmaps);
-                            closeSheet();
-                            selected.clear();
-                            updateAll();
-                            addToWhatsApp(pack);
-                        } catch (Exception e) {
+                        if (pack == null || failureF != null) {
                             showError("No se ha podido crear la carpeta en el móvil.",
                                     new Runnable() {
                                         @Override public void run() { createPack(); }
                                     });
+                            return;
                         }
+                        closeSheet();
+                        selected.clear();
+                        // Exportados solo cuando WhatsApp confirme la
+                        // adición (RESULT_OK en onActivityResult).
+                        pendingExportedPins = included;
+                        pendingExportedGifs = null;
+                        if (!addToWhatsApp(pack)) pendingExportedPins = null;
+                        updateAll();
                     }
                 });
             }
@@ -2544,7 +4554,7 @@ public class MainActivity extends Activity {
         }
         createBtn.setEnabled(false);
         createBtn.setText("Creando carpeta…");
-        net.execute(new Runnable() {
+        work.execute(new Runnable() {
             @Override public void run() {
                 try {
                     List<java.io.File> files = new ArrayList<>();
@@ -2562,8 +4572,10 @@ public class MainActivity extends Activity {
                             createBtn.setText("Crear y añadir a WhatsApp");
                             closeSheet();
                             selectedGifs.clear();
+                            pendingExportedGifs = chosen;
+                            pendingExportedPins = null;
+                            if (!addToWhatsApp(pack)) pendingExportedGifs = null;
                             updateAll();
-                            addToWhatsApp(pack);
                         }
                     });
                 } catch (Exception e) {
@@ -2582,7 +4594,8 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void addToWhatsApp(PackStore.Pack pack) {
+    /** Lanza WhatsApp; true si aceptó abrir la carpeta. */
+    private boolean addToWhatsApp(PackStore.Pack pack) {
         String pkg = null;
         for (String candidate : new String[]{"com.whatsapp", "com.whatsapp.w4b"}) {
             try {
@@ -2593,7 +4606,7 @@ public class MainActivity extends Activity {
         }
         if (pkg == null) {
             toast("WhatsApp no está instalado. La carpeta «" + pack.name + "» queda guardada en la app.");
-            return;
+            return false;
         }
         Intent intent = new Intent("com.whatsapp.intent.action.ENABLE_STICKER_PACK");
         intent.setPackage(pkg);
@@ -2602,8 +4615,10 @@ public class MainActivity extends Activity {
         intent.putExtra("sticker_pack_name", pack.name);
         try {
             startActivityForResult(intent, REQ_WHATSAPP);
+            return true;
         } catch (ActivityNotFoundException e) {
             toast("WhatsApp no ha aceptado abrir la carpeta «" + pack.name + "». Queda guardada en la app.");
+            return false;
         }
     }
 
@@ -2620,8 +4635,19 @@ public class MainActivity extends Activity {
         }
         if (requestCode != REQ_WHATSAPP) return;
         if (resultCode == RESULT_OK) {
+            if (pendingExportedPins != null) {
+                exportedStore.markPins(pendingExportedPins);
+            }
+            if (pendingExportedGifs != null) {
+                exportedStore.markGifs(pendingExportedGifs);
+            }
+            pendingExportedPins = null;
+            pendingExportedGifs = null;
+            updateAll();
             toast("Carpeta añadida a WhatsApp");
         } else {
+            pendingExportedPins = null;
+            pendingExportedGifs = null;
             String error = data != null ? data.getStringExtra("validation_error") : null;
             if (error != null && !error.isEmpty()) {
                 toast("WhatsApp ha rechazado la carpeta: " + error);
@@ -2659,7 +4685,8 @@ public class MainActivity extends Activity {
                     } else {
                         selected.add(pin.key());
                     }
-                    updateAll();
+                    cell.bind(pin, selected.contains(pin.key()));
+                    updateSelectionUi();
                 }
             });
             return cell;
@@ -2691,7 +4718,8 @@ public class MainActivity extends Activity {
                     } else {
                         selectedGifs.add(item.id);
                     }
-                    updateAll();
+                    cell.bindGif(item, selectedGifs.contains(item.id));
+                    updateSelectionUi();
                 }
             });
             cell.setOnLongClickListener(new View.OnLongClickListener() {
@@ -2702,12 +4730,22 @@ public class MainActivity extends Activity {
                                     + "Las carpetas ya creadas en WhatsApp no se tocan.")
                             .setPositiveButton("Borrar", new DialogInterface.OnClickListener() {
                                 @Override public void onClick(DialogInterface d, int w) {
-                                    gifLibrary.delete(item);
                                     gifDrawableCache.remove(item.id);
                                     selectedGifs.remove(item.id);
-                                    gifs.clear();
-                                    gifs.addAll(gifLibrary.list());
-                                    updateAll();
+                                    work.execute(new Runnable() {
+                                        @Override public void run() {
+                                            gifLibrary.delete(item);
+                                            final List<GifIndex.Item> fresh =
+                                                    gifLibrary.list();
+                                            main.post(new Runnable() {
+                                                @Override public void run() {
+                                                    gifs.clear();
+                                                    gifs.addAll(fresh);
+                                                    updateAll();
+                                                }
+                                            });
+                                        }
+                                    });
                                 }
                             })
                             .setNegativeButton("Cancelar", null)
@@ -2719,12 +4757,24 @@ public class MainActivity extends Activity {
         }
     }
 
+    private static final ColorMatrixColorFilter GRAY_FILTER;
+    static {
+        ColorMatrix matrix = new ColorMatrix();
+        matrix.setSaturation(0f);
+        GRAY_FILTER = new ColorMatrixColorFilter(matrix);
+    }
+
     private class Cell extends FrameLayout {
         final ImageView image;
         final View border;
         final TextView tick;
         final TextView date;
         final TextView play;
+        final TextView exportedBadge;
+        private final GradientDrawable borderOff =
+                rounded(Color.TRANSPARENT, 16, COL_BORDER, 1);
+        private final GradientDrawable borderOn =
+                rounded(Color.TRANSPARENT, 16, COL_BLUE, 2);
 
         Cell(Context ctx) {
             super(ctx);
@@ -2734,7 +4784,7 @@ public class MainActivity extends Activity {
             image.setClipToOutline(true);
             image.setOutlineProvider(new ViewOutlineProvider() {
                 @Override public void getOutline(View view, Outline outline) {
-                    outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(18));
+                    outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(16));
                 }
             });
             addView(image, new LayoutParams(
@@ -2746,11 +4796,11 @@ public class MainActivity extends Activity {
 
             tick = new TextView(ctx);
             tick.setText("✓");
-            tick.setTextColor(COL_PEACH_TEXT);
+            tick.setTextColor(Color.WHITE);
             tick.setTextSize(13);
             tick.setTypeface(Typeface.DEFAULT_BOLD);
             tick.setGravity(Gravity.CENTER);
-            tick.setBackground(rounded(COL_PEACH, 99, Color.WHITE, 2));
+            tick.setBackground(rounded(COL_BLUE, 99, Color.WHITE, 2));
             LayoutParams tlp = new LayoutParams(dp(24), dp(24));
             tlp.gravity = Gravity.TOP | Gravity.END;
             tlp.topMargin = dp(6);
@@ -2762,7 +4812,7 @@ public class MainActivity extends Activity {
             date.setTextSize(10);
             date.setTypeface(Typeface.DEFAULT_BOLD);
             date.setPadding(dp(6), dp(2), dp(6), dp(2));
-            date.setBackground(rounded(0xE6FFFFFF, 99, 0, 0));
+            date.setBackground(rounded(0xE6FFFFFF, 99, COL_BORDER, 1));
             LayoutParams dlp = new LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             dlp.gravity = Gravity.BOTTOM | Gravity.START;
@@ -2772,11 +4822,11 @@ public class MainActivity extends Activity {
 
             play = new TextView(ctx);
             play.setText("▶ GIF");
-            play.setTextColor(COL_PEACH_TEXT);
+            play.setTextColor(COL_TEXT);
             play.setTextSize(10);
             play.setTypeface(Typeface.DEFAULT_BOLD);
             play.setPadding(dp(7), dp(2), dp(7), dp(2));
-            play.setBackground(rounded(COL_PEACH, 99, 0, 0));
+            play.setBackground(rounded(0xE6FFFFFF, 99, COL_BORDER, 1));
             play.setVisibility(View.GONE);
             LayoutParams plp2 = new LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -2784,6 +4834,33 @@ public class MainActivity extends Activity {
             plp2.leftMargin = dp(5);
             plp2.topMargin = dp(5);
             addView(play, plp2);
+
+            exportedBadge = new TextView(ctx);
+            exportedBadge.setText("Exportado");
+            exportedBadge.setTextColor(0xFF59636E);
+            exportedBadge.setTextSize(10);
+            exportedBadge.setTypeface(Typeface.DEFAULT_BOLD);
+            exportedBadge.setPadding(dp(7), dp(2), dp(7), dp(2));
+            exportedBadge.setBackground(rounded(0xF2FFFFFF, 99, COL_BORDER, 1));
+            exportedBadge.setVisibility(View.GONE);
+            LayoutParams elp = new LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            elp.gravity = Gravity.BOTTOM | Gravity.END;
+            elp.rightMargin = dp(5);
+            elp.bottomMargin = dp(5);
+            addView(exportedBadge, elp);
+        }
+
+        /** Gris sombreado para lo ya exportado; a color si no. */
+        private void applyExported(boolean exported) {
+            if (exported) {
+                image.setColorFilter(GRAY_FILTER);
+                image.setAlpha(0.55f);
+            } else {
+                image.setColorFilter(null);
+                image.setAlpha(1f);
+            }
+            exportedBadge.setVisibility(exported ? View.VISIBLE : View.GONE);
         }
 
         private void stopAnimation() {
@@ -2805,9 +4882,9 @@ public class MainActivity extends Activity {
                 play.setVisibility(View.GONE);
                 imageLoader.load(pin.thumbUrl, image);
             }
-            border.setBackground(rounded(Color.TRANSPARENT, 18,
-                    isSel ? COL_PEACH_BORDER : COL_BORDER, isSel ? 3 : 1));
+            border.setBackground(isSel ? borderOn : borderOff);
             tick.setVisibility(isSel ? View.VISIBLE : View.INVISIBLE);
+            applyExported(exportedStore.isExportedPin(pin));
             String label = dateLabel(pin.createdAt);
             date.setText(label);
             date.setVisibility(label.isEmpty() ? View.GONE : View.VISIBLE);
@@ -2818,34 +4895,56 @@ public class MainActivity extends Activity {
             image.setTag(null); // que una miniatura de pin tardía no pise el GIF
             play.setText("▶ GIF");
             play.setVisibility(View.VISIBLE);
-            border.setBackground(rounded(Color.TRANSPARENT, 18,
-                    isSel ? COL_PEACH_BORDER : COL_BORDER, isSel ? 3 : 1));
+            border.setBackground(isSel ? borderOn : borderOff);
             tick.setVisibility(isSel ? View.VISIBLE : View.INVISIBLE);
+            applyExported(exportedStore.isExportedGif(item));
             date.setText(item.durationLabel());
             date.setVisibility(View.VISIBLE);
-            boolean shown = false;
-            if (Build.VERSION.SDK_INT >= 28) {
-                try {
-                    Drawable drawable = gifDrawableCache.get(item.id);
-                    if (drawable == null) {
-                        ImageDecoder.Source source = ImageDecoder.createSource(
-                                gifLibrary.webpFile(item));
-                        drawable = ImageDecoder.decodeDrawable(source);
-                        if (gifDrawableCache.size() > 60) gifDrawableCache.clear();
-                        gifDrawableCache.put(item.id, drawable);
-                    }
-                    image.setImageDrawable(drawable);
-                    if (drawable instanceof AnimatedImageDrawable) {
-                        ((AnimatedImageDrawable) drawable).start();
-                    }
-                    shown = true;
-                } catch (Exception ignored) { }
+            Drawable drawable = gifDrawableCache.get(item.id);
+            if (drawable != null) {
+                image.setImageDrawable(drawable);
+                if (drawable instanceof AnimatedImageDrawable) {
+                    ((AnimatedImageDrawable) drawable).start();
+                }
+                return;
             }
-            if (!shown) {
-                Bitmap poster = BitmapFactory.decodeFile(
-                        gifLibrary.posterFile(item).getAbsolutePath());
-                image.setImageBitmap(poster);
-            }
+            // Póster al momento y animado decodificado en segundo plano:
+            // nada de ImageDecoder en el hilo principal al hacer scroll.
+            final String tag = "gif:" + item.id;
+            image.setTag(tag);
+            work.execute(new Runnable() {
+                @Override public void run() {
+                    Drawable decoded = null;
+                    if (Build.VERSION.SDK_INT >= 28) {
+                        try {
+                            decoded = ImageDecoder.decodeDrawable(
+                                    ImageDecoder.createSource(
+                                            gifLibrary.webpFile(item)));
+                        } catch (Exception ignored) { }
+                    }
+                    final Drawable result = decoded;
+                    final Bitmap poster = result == null
+                            ? BitmapFactory.decodeFile(
+                                    gifLibrary.posterFile(item).getAbsolutePath())
+                            : null;
+                    main.post(new Runnable() {
+                        @Override public void run() {
+                            if (result != null) {
+                                gifDrawableCache.put(item.id, result);
+                            }
+                            if (!tag.equals(image.getTag())) return;
+                            if (result != null) {
+                                image.setImageDrawable(result);
+                                if (result instanceof AnimatedImageDrawable) {
+                                    ((AnimatedImageDrawable) result).start();
+                                }
+                            } else if (poster != null) {
+                                image.setImageBitmap(poster);
+                            }
+                        }
+                    });
+                }
+            });
         }
 
         @Override
@@ -2854,7 +4953,87 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Botón WhatsApp menta pastel con flecha de exportación ↗. */
+    /**
+     * Glifo WhatsApp elegante: globo blanco bien centrado con margen
+     * (nada recortado) y teléfono menta oscuro dentro. cx/cy es el
+     * centro y r el radio del globo, cola incluida en ese radio.
+     */
+    private void drawWhatsAppGlyph(Canvas canvas, float cx, float cy, float r,
+                                   Paint paint) {
+        // Globo: círculo con cola abajo a la izquierda, en un solo trazo.
+        Path bubble = new Path();
+        float tailX = cx - r * 0.62f;
+        float tailY = cy + r * 0.78f;
+        bubble.moveTo(tailX, tailY);
+        bubble.lineTo(cx - r * 0.92f, cy + r * 1.02f);
+        bubble.lineTo(cx - r * 0.30f, cy + r * 0.92f);
+        // Arco principal dejando hueco para la cola (abajo a la izquierda).
+        bubble.addArc(new RectF(cx - r, cy - r, cx + r, cy + r), 128, 304);
+        bubble.close();
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(Color.WHITE);
+        canvas.drawPath(bubble, paint);
+
+        // Teléfono (trazado Material) reducido y centrado en el globo.
+        Path phone = new Path();
+        phone.moveTo(6.62f, 10.79f);
+        phone.cubicTo(8.06f, 13.62f, 10.38f, 15.93f, 13.21f, 17.38f);
+        phone.lineTo(15.41f, 15.18f);
+        phone.cubicTo(15.68f, 14.91f, 16.08f, 14.82f, 16.43f, 14.94f);
+        phone.cubicTo(17.55f, 15.31f, 18.76f, 15.51f, 20f, 15.51f);
+        phone.cubicTo(20.55f, 15.51f, 21f, 15.96f, 21f, 16.51f);
+        phone.lineTo(21f, 20f);
+        phone.cubicTo(21f, 20.55f, 20.55f, 21f, 20f, 21f);
+        phone.cubicTo(10.61f, 21f, 3f, 13.39f, 3f, 4f);
+        phone.cubicTo(3f, 3.45f, 3.45f, 3f, 4f, 3f);
+        phone.lineTo(7.5f, 3f);
+        phone.cubicTo(8.05f, 3f, 8.5f, 3.45f, 8.5f, 4f);
+        phone.cubicTo(8.5f, 5.25f, 8.7f, 6.45f, 9.07f, 7.57f);
+        phone.cubicTo(9.18f, 7.92f, 9.1f, 8.31f, 8.82f, 8.59f);
+        phone.close();
+        Matrix m = new Matrix();
+        float scale = (r * 1.18f) / 24f;
+        m.postScale(scale, scale);
+        m.postTranslate(cx - 12f * scale, cy - 12f * scale);
+        phone.transform(m);
+        paint.setColor(COL_MINT_TEXT);
+        canvas.drawPath(phone, paint);
+    }
+
+    /** Icono WhatsApp para el botón del panel de crear carpeta. */
+    private class WhatsAppIconDrawable extends Drawable {
+        private final int size;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        WhatsAppIconDrawable(int size) { this.size = size; }
+
+        @Override public int getIntrinsicWidth() { return size; }
+        @Override public int getIntrinsicHeight() { return size; }
+
+        @Override public void draw(Canvas canvas) {
+            android.graphics.Rect b = getBounds();
+            float cx = b.exactCenterX();
+            float cy = b.exactCenterY();
+            float r = Math.min(b.width(), b.height()) / 2f;
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(COL_MINT);
+            canvas.drawCircle(cx, cy, r, paint);
+            drawWhatsAppGlyph(canvas, cx, cy - r * 0.06f, r * 0.62f, paint);
+        }
+
+        @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); }
+        @Override public void setColorFilter(android.graphics.ColorFilter cf) {
+            paint.setColorFilter(cf);
+        }
+        @Override public int getOpacity() {
+            return android.graphics.PixelFormat.TRANSLUCENT;
+        }
+    }
+
+    /**
+     * Botón WhatsApp circular menta pastel, globo centrado con margen
+     * y flecha de exportación ↗ en insignia blanca.
+     */
     private class FabView extends View {
         private int count = 0;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -2869,59 +5048,36 @@ public class MainActivity extends Activity {
         @Override
         protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
-            float cx = getWidth() / 2f - dp(2);
-            float cy = getHeight() / 2f + dp(2);
-            float r = dp(24);
+            // Círculo desplazado un pelo para que la insignia ↗ respire
+            // dentro de la vista sin recortarse.
+            float cx = getWidth() / 2f - dp(3);
+            float cy = getHeight() / 2f + dp(3);
+            float r = dp(22);
+
+            // Sombra suave
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(COL_MINT_STRONG);
+            paint.setColor(0x1F2F7A4D);
+            canvas.drawCircle(cx, cy + dp(2), r, paint);
+            // Fondo menta pastel con anillo
+            paint.setColor(COL_MINT);
             canvas.drawCircle(cx, cy, r, paint);
-
-            // Bocadillo en verde menta oscuro pastel
-            paint.setColor(COL_MINT_TEXT);
             paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(dp(2.2f));
-            RectF bubble = new RectF(cx - dp(13), cy - dp(13), cx + dp(13), cy + dp(13));
-            Path tail = new Path();
-            tail.moveTo(cx - dp(9), cy + dp(9));
-            tail.lineTo(cx - dp(12), cy + dp(16));
-            tail.lineTo(cx - dp(3), cy + dp(12));
-            canvas.drawPath(tail, paint);
-            canvas.drawArc(bubble, 55, 300, false, paint);
+            paint.setStrokeWidth(dp(1.5f));
+            paint.setColor(COL_MINT_STRONG);
+            canvas.drawCircle(cx, cy, r - dp(0.75f), paint);
 
-            // Teléfono (trazado Material, escalado)
-            Path phone = new Path();
-            phone.moveTo(6.62f, 10.79f);
-            phone.cubicTo(8.06f, 13.62f, 10.38f, 15.93f, 13.21f, 17.38f);
-            phone.lineTo(15.41f, 15.18f);
-            phone.cubicTo(15.68f, 14.91f, 16.08f, 14.82f, 16.43f, 14.94f);
-            phone.cubicTo(17.55f, 15.31f, 18.76f, 15.51f, 20f, 15.51f);
-            phone.cubicTo(20.55f, 15.51f, 21f, 15.96f, 21f, 16.51f);
-            phone.lineTo(21f, 20f);
-            phone.cubicTo(21f, 20.55f, 20.55f, 21f, 20f, 21f);
-            phone.cubicTo(10.61f, 21f, 3f, 13.39f, 3f, 4f);
-            phone.cubicTo(3f, 3.45f, 3.45f, 3f, 4f, 3f);
-            phone.lineTo(7.5f, 3f);
-            phone.cubicTo(8.05f, 3f, 8.5f, 3.45f, 8.5f, 4f);
-            phone.cubicTo(8.5f, 5.25f, 8.7f, 6.45f, 9.07f, 7.57f);
-            phone.cubicTo(9.18f, 7.92f, 9.1f, 8.31f, 8.82f, 8.59f);
-            phone.close();
-            Matrix m = new Matrix();
-            float scale = dp(0.92f);
-            m.postScale(scale, scale);
-            m.postTranslate(cx - 12f * scale, cy - 12f * scale);
-            phone.transform(m);
-            paint.setStyle(Paint.Style.FILL);
-            canvas.drawPath(phone, paint);
+            drawWhatsAppGlyph(canvas, cx, cy - dp(1), dp(13.5f), paint);
 
             // Insignia blanca con flecha de exportación ↗
             float bx = getWidth() - dp(11);
             float by = dp(11);
+            paint.setStyle(Paint.Style.FILL);
             paint.setColor(Color.WHITE);
             canvas.drawCircle(bx, by, dp(10), paint);
             paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(dp(1));
-            paint.setColor(COL_MINT);
-            canvas.drawCircle(bx, by, dp(10), paint);
+            paint.setStrokeWidth(dp(1.5f));
+            paint.setColor(COL_MINT_STRONG);
+            canvas.drawCircle(bx, by, dp(9.25f), paint);
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(COL_MINT_TEXT);
             paint.setTextAlign(Paint.Align.CENTER);

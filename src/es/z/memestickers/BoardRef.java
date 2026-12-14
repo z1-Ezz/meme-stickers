@@ -6,8 +6,9 @@ import java.util.Locale;
 
 /**
  * Referencia a un tablero de Pinterest elegible dentro de la app.
- * Java puro (sin Android) para poder probarlo en host. Config.java solo
- * aporta el tablero por defecto; el elegido se guarda en preferencias.
+ * Java puro (sin Android) para poder probarlo en host. No hay tablero
+ * por defecto: el elegido se guarda en preferencias y Config.java solo
+ * aporta el tablero de ejemplo de la barra lateral.
  */
 public class BoardRef {
     public String username = "";
@@ -25,9 +26,15 @@ public class BoardRef {
         this.name = name == null || name.trim().isEmpty() ? this.slug : name.trim();
     }
 
-    public static BoardRef defaultBoard() {
-        return new BoardRef(Config.PINTEREST_USERNAME, Config.BOARD_SLUG,
-                Config.BOARD_SLUG);
+    /** Tablero de ejemplo («Mira este ejemplo»); nunca se precarga. */
+    public static BoardRef exampleBoard() {
+        return new BoardRef(Config.EXAMPLE_USERNAME, Config.EXAMPLE_SLUG,
+                Config.EXAMPLE_SLUG);
+    }
+
+    /** ¿Es una referencia completa usuario+slug? */
+    public boolean isValid() {
+        return !username.isEmpty() && !slug.isEmpty();
     }
 
     /** Clave estable usuario/slug para comparar y deduplicar. */
@@ -38,8 +45,6 @@ public class BoardRef {
     public boolean sameBoard(BoardRef other) {
         return other != null && key().equals(other.key());
     }
-
-    public String profilePath() { return "/" + username + "/"; }
 
     public String boardPath() { return "/" + username + "/" + slug + "/"; }
 

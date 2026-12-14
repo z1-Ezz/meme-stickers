@@ -20,6 +20,7 @@ import java.util.List;
 public class GifLibrary {
     private final File root;
     private final File indexFile;
+    private List<GifIndex.Item> indexCache; // null = aún sin leer
 
     public GifLibrary(Context ctx) {
         root = new File(ctx.getFilesDir(), "gifs");
@@ -27,8 +28,6 @@ public class GifLibrary {
         root.mkdirs();
         indexFile = new File(root, "index.json");
     }
-
-    public File dir() { return root; }
 
     public File webpFile(GifIndex.Item item) { return new File(root, item.webpFile()); }
 
@@ -51,8 +50,8 @@ public class GifLibrary {
     /** GIF ya importado desde esa URL, o null. */
     public synchronized GifIndex.Item findBySource(String sourceUrl) {
         if (sourceUrl == null || sourceUrl.isEmpty()) return null;
-        for (GifIndex.Item it : list()) {
-            if (sourceUrl.equals(it.sourceUrl)) return it;
+        for (GifIndex.Item it : readIndex()) {
+            if (sourceUrl.equals(it.sourceUrl) && webpFile(it).exists()) return it;
         }
         return null;
     }
@@ -91,22 +90,36 @@ public class GifLibrary {
     }
 
     private List<GifIndex.Item> readIndex() {
+        if (indexCache != null) return new ArrayList<>(indexCache);
         try {
-            if (!indexFile.exists()) return new ArrayList<>();
+            if (!indexFile.exists()) {
+                indexCache = new ArrayList<>();
+                return new ArrayList<>();
+            }
             FileInputStream in = new FileInputStream(indexFile);
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             byte[] buf = new byte[8192];
             int n;
             while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
             in.close();
-            return GifIndex.decode(new String(out.toByteArray(), StandardCharsets.UTF_8));
+            indexCache = GifIndex.decode(
+                    new String(out.toByteArray(), StandardCharsets.UTF_8));
+            return new ArrayList<>(indexCache);
         } catch (Exception e) {
             return new ArrayList<>();
         }
     }
 
     private void writeIndex(List<GifIndex.Item> items) throws Exception {
-        write(indexFile, GifIndex.encode(items).getBytes(StandardCharsets.UTF_8));
+        // Escritura atómica: un corte a mitad no deja el índice corrupto.
+        File tmp = new File(root, "index.json.tmp");
+        write(tmp, GifIndex.encode(items).getBytes(StandardCharsets.UTF_8));
+        if (!tmp.renameTo(indexFile)) {
+            write(indexFile, GifIndex.encode(items).getBytes(StandardCharsets.UTF_8));
+            //noinspection ResultOfMethodCallIgnored
+            tmp.delete();
+        }
+        indexCache = new ArrayList<>(items);
     }
 
     private static void write(File f, byte[] data) throws Exception {

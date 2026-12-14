@@ -23,7 +23,6 @@ import java.util.Locale;
  * meta.json, tray.png y los .webp 512x512 que WhatsApp exige.
  */
 public class PackStore {
-    public static final String PUBLISHER = Config.PUBLISHER;
     public static final String TRAY_FILE = "tray.png";
 
     public static class Pack {

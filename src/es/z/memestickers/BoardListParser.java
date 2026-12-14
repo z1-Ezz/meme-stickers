@@ -3,6 +3,7 @@ package es.z.memestickers;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -127,5 +128,44 @@ public final class BoardListParser {
             out.append(c);
         }
         return out.toString();
+    }
+
+    private static final Pattern[] CURRENT_USER_PATTERNS = {
+            Pattern.compile("\"(?:viewer|currentUser|current_user|me)\"\\s*:\\s*\\{[^}]{0,400}?\"username\"\\s*:\\s*\"([A-Za-z0-9_.-]+)\""),
+            Pattern.compile("\"profile_url\"\\s*:\\s*\"\\\\?/([A-Za-z0-9_.-]+)\\\\?/\""),
+            Pattern.compile("href=\"/([A-Za-z0-9_.-]+)/_saved/?\""),
+    };
+
+    /**
+     * Usuario de la sesión en el HTML/JSON de la home autenticada, o ""
+     * si no aparece. Patrones de más a menos específicos; se descartan
+     * segmentos reservados de Pinterest.
+     */
+    public static String currentUsername(String text) {
+        if (text == null || text.isEmpty()) return "";
+        for (Pattern pattern : CURRENT_USER_PATTERNS) {
+            Matcher m = pattern.matcher(text);
+            while (m.find()) {
+                String user = m.group(1);
+                if (user != null && !BoardRef.isReserved(user)) return user;
+            }
+        }
+        return "";
+    }
+
+    /** Usuario con más tableros en la lista (el dueño, si se mezclan). */
+    public static String dominantUsername(List<BoardRef> boards) {
+        if (boards == null || boards.isEmpty()) return "";
+        Map<String, Integer> counts = new HashMap<>();
+        String best = "";
+        int bestCount = 0;
+        for (BoardRef b : boards) {
+            if (b == null || b.username.isEmpty()) continue;
+            int n = counts.containsKey(b.username)
+                    ? counts.get(b.username) + 1 : 1;
+            counts.put(b.username, n);
+            if (n > bestCount) { bestCount = n; best = b.username; }
+        }
+        return best;
     }
 }

@@ -1,49 +1,65 @@
 package es.z.memestickers;
 
 /**
- * Personalización de la app en un solo sitio.
+ * Constantes de Zticky en un solo sitio.
  *
- * Desde la v1.2.0 el tablero se elige dentro de la app (barra lateral
- * del globito ⋯); estas constantes solo dan el tablero por defecto y la
- * firma de los paquetes. La identidad pública es siempre «Z».
+ * No hay tablero por defecto ni cuenta precargada: la primera vez la
+ * app pide pegar el enlace de un tablero o iniciar sesión en Pinterest
+ * para elegir uno, y lo elegido queda guardado en el móvil. La única
+ * referencia a un tablero concreto es el ejemplo de la barra lateral
+ * («Mira este ejemplo»), que no se carga hasta que el usuario lo pide.
+ * La identidad pública es siempre «Z».
  */
 public final class Config {
 
-    /** Usuario de Pinterest dueño del tablero (sin la arroba). */
-    public static final String PINTEREST_USERNAME = "zz0ne";
-
-    /** Slug del tablero en la URL de Pinterest (el tramo tras el usuario). */
-    public static final String BOARD_SLUG = "meme_";
+    /** Nombre visible de la app. */
+    public static final String APP_NAME = "Zticky";
 
     /** Autor que WhatsApp muestra en cada carpeta/paquete de stickers. */
     public static final String PUBLISHER = "Z";
 
-    /** Nombre propuesto por defecto al crear una carpeta nueva. */
-    public static final String DEFAULT_PACK_NAME = BOARD_SLUG + " de " + PUBLISHER;
+    /** Nombre propuesto al crear una carpeta (se ajusta al tablero en uso). */
+    public static final String DEFAULT_PACK_NAME = "Stickers de " + PUBLISHER;
 
-    /** Nombre propuesto por defecto al crear una carpeta animada (GIF). */
-    public static final String DEFAULT_GIF_PACK_NAME =
-            BOARD_SLUG + " GIF de " + PUBLISHER;
+    /** Nombre propuesto al crear una carpeta animada (GIF). */
+    public static final String DEFAULT_GIF_PACK_NAME = "GIF de " + PUBLISHER;
 
     /** Base web de Pinterest, con barra final. */
     public static final String PINTEREST_BASE_URL = "https://www.pinterest.com/";
 
-    /** Ruta del perfil del usuario, p. ej. para detectar el inicio de sesión. */
-    public static final String PROFILE_PATH = "/" + PINTEREST_USERNAME + "/";
-
-    /** Ruta del tablero dentro de Pinterest, p. ej. «/usuario/tablero/». */
-    public static final String BOARD_PATH = PROFILE_PATH + BOARD_SLUG + "/";
-
-    /** URL pública completa de la página del tablero. */
-    public static final String BOARD_PAGE = PINTEREST_BASE_URL + PINTEREST_USERNAME
-            + "/" + BOARD_SLUG + "/";
-
-    /** URL del RSS público del tablero (los pines más recientes). */
-    public static final String RSS_URL = PINTEREST_BASE_URL + PINTEREST_USERNAME
-            + "/" + BOARD_SLUG + ".rss";
-
     /** URL de inicio de sesión de Pinterest para el WebView de conexión. */
     public static final String PINTEREST_LOGIN_URL = PINTEREST_BASE_URL + "login/";
+
+    /** Login alternativo si www devuelve página en blanco en el WebView. */
+    public static final String PINTEREST_LOGIN_URL_ES =
+            "https://es.pinterest.com/login/";
+
+    // --- Ejemplo de la barra lateral (no es un tablero por defecto) ---
+
+    /** Usuario del tablero de ejemplo «Mira este ejemplo». */
+    public static final String EXAMPLE_USERNAME = "zz0ne";
+
+    /** Slug del tablero de ejemplo. */
+    public static final String EXAMPLE_SLUG = "meme_";
+
+    /** Enlace público del tablero de ejemplo, para mostrarlo tal cual. */
+    public static final String EXAMPLE_URL =
+            PINTEREST_BASE_URL + EXAMPLE_USERNAME + "/" + EXAMPLE_SLUG + "/";
+
+    /** Repositorio público (código libre, firmado Z). */
+    public static final String GITHUB_URL =
+            "https://github.com/z1-Ezz/meme-stickers";
+
+    /** Descargas públicas de la app en GitHub Releases. */
+    public static final String GITHUB_RELEASES_URL = GITHUB_URL + "/releases";
+
+    /** Texto para compartir Zticky: breve, gratis y código libre, sin datos personales. */
+    public static String shareText() {
+        return "Zticky: convierte un tablero de Pinterest en carpetas de "
+                + "stickers de WhatsApp. Gratis y de código libre, creado por Z.\n"
+                + "Descárgala aquí: " + GITHUB_RELEASES_URL + "\n"
+                + "Código: " + GITHUB_URL;
+    }
 
     private Config() {
         // Solo constantes; no se instancia.

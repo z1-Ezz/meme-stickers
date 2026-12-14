@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="es.z.memestickers"
-    android:versionCode="6"
-    android:versionName="1.2.1">
+    android:versionCode="16"
+    android:versionName="1.5.2">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
 
@@ -15,7 +15,7 @@
     </queries>
 
     <application
-        android:label="Z_stickers"
+        android:label="Zticky"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@style/AppTheme"

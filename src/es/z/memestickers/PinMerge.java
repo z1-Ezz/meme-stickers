@@ -19,20 +19,30 @@ public final class PinMerge {
         Map<String, Pin> byKey = new HashMap<>();
         for (Pin p : base) byKey.put(p.key(), p);
         int added = 0;
+        boolean changed = false;
         for (Pin p : nuevos) {
             Pin old = byKey.get(p.key());
             if (old == null) {
                 base.add(p);
                 byKey.put(p.key(), p);
                 added++;
+                changed = true;
             } else {
-                if (old.createdAt == 0 && p.createdAt != 0) old.createdAt = p.createdAt;
-                if (old.fullUrl.isEmpty()) old.fullUrl = p.fullUrl;
-                if (old.thumbUrl.isEmpty()) old.thumbUrl = p.thumbUrl;
-                if (old.localUri.isEmpty()) old.localUri = p.localUri;
+                if (old.createdAt == 0 && p.createdAt != 0) {
+                    old.createdAt = p.createdAt; changed = true;
+                }
+                if (old.fullUrl.isEmpty() && !p.fullUrl.isEmpty()) {
+                    old.fullUrl = p.fullUrl; changed = true;
+                }
+                if (old.thumbUrl.isEmpty() && !p.thumbUrl.isEmpty()) {
+                    old.thumbUrl = p.thumbUrl; changed = true;
+                }
+                if (old.localUri.isEmpty() && !p.localUri.isEmpty()) {
+                    old.localUri = p.localUri; changed = true;
+                }
             }
         }
-        sort(base);
+        if (changed) sort(base);
         return added;
     }
 

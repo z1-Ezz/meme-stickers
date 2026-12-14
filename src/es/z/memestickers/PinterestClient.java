@@ -24,25 +24,30 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Acceso al tablero de Pinterest seleccionado en la app (Config.java
- * solo aporta el por defecto). Arranque por RSS (25 recientes) y
+ * Acceso al tablero de Pinterest seleccionado en la app; sin tablero
+ * elegido no se pide nada. Arranque por RSS (25 recientes) y
  * paginación con el recurso interno BoardFeedResource, el mismo que
  * usa la web de Pinterest. Es una vía no oficial: Pinterest puede
  * cambiarla o cortarla sin sesión.
  */
 public class PinterestClient {
-    private BoardRef board = BoardRef.defaultBoard();
+    private BoardRef board; // null hasta que el usuario elige tablero
 
     public PinterestClient() { }
 
     public PinterestClient(BoardRef board) { setBoard(board); }
 
     public void setBoard(BoardRef board) {
-        if (board != null) this.board = board;
+        this.board = board != null && board.isValid() ? board : null;
+    }
+
+    private BoardRef requireBoard() {
+        if (board == null) throw new IllegalStateException("sin-tablero");
+        return board;
     }
 
     public BoardRef getBoard() { return board; }
-    private static final String UA =
+    public static final String WEB_UA =
             "Mozilla/5.0 (Linux; Android 15; Pixel 8 Pro) AppleWebKit/537.36 " +
             "(KHTML, like Gecko) Chrome/138.0.0.0 Mobile Safari/537.36";
 
@@ -52,6 +57,19 @@ public class PinterestClient {
     public static class HttpError extends Exception {
         public final int code;
         public HttpError(int code) { super("HTTP " + code); this.code = code; }
+    }
+
+    /** Fallo de la lista de tableros, ya clasificado para la UI. */
+    public static class BoardsException extends Exception {
+        public final String kind;
+        public final int httpCode;
+        public final String diagnostic;
+        public BoardsException(String kind, int httpCode, String diagnostic) {
+            super(kind + " HTTP " + httpCode);
+            this.kind = kind;
+            this.httpCode = httpCode;
+            this.diagnostic = diagnostic;
+        }
     }
 
     public static class Page {
@@ -118,19 +136,26 @@ public class PinterestClient {
      * Llamar fuera del hilo principal.
      */
     public int verifySession() {
-        if (sessionCookies() == null) return SESSION_NO;
+        if (sessionCookies() == null) {
+            lastVerifyDetail = "sin cookies de autenticación";
+            return SESSION_NO;
+        }
         try {
             String body = httpGetOnce(Config.PINTEREST_BASE_URL, false);
             if (body != null && (body.contains("\"is_auth\":false")
                     || body.contains("\"is_authenticated\":false"))) {
+                lastVerifyDetail = "cookies presentes pero Pinterest dice no autenticado";
                 return SESSION_NO;
             }
+            lastVerifyDetail = "sesión verificada (HTTP 200 autenticado)";
             return SESSION_OK;
         } catch (HttpError e) {
+            lastVerifyDetail = "verificación HTTP " + e.code;
             if (e.code == 401) return SESSION_NO;
             if (e.code == 403 || e.code == 429) return SESSION_CUT;
             return SESSION_RETRY;
         } catch (Exception e) {
+            lastVerifyDetail = "verificación sin respuesta (red)";
             return SESSION_RETRY;
         }
     }
@@ -139,6 +164,13 @@ public class PinterestClient {
     public static boolean isLoggedIn() {
         return sessionCookies() != null;
     }
+
+    /** Diagnóstico sin datos sensibles: ¿hay cookie de auth en algún dominio? */
+    public static boolean hasAuthCookies() { return sessionCookies() != null; }
+
+    private volatile String lastVerifyDetail = "sin verificar";
+
+    public String lastVerifyDetail() { return lastVerifyDetail; }
 
     /** Cierra la sesión de Pinterest borrando sus cookies del WebView. */
     public static void logout() {
@@ -167,6 +199,12 @@ public class PinterestClient {
      * y un último intento en el host original. Máximo 3 intentos.
      */
     private String httpGet(String url, boolean json) throws Exception {
+        return httpGet(url, json, null, null);
+    }
+
+    /** GET con contexto PWS propio (fuente y handler de la página). */
+    private String httpGet(String url, boolean json, String sourceUrl,
+                           String handler) throws Exception {
         String alt = swapHost(url);
         String[] attempts = alt.equals(url)
                 ? new String[]{url}
@@ -175,7 +213,7 @@ public class PinterestClient {
         for (int i = 0; i < attempts.length; i++) {
             if (i > 0) Thread.sleep(i == 1 ? 1200 : 2500);
             try {
-                return httpGetOnce(attempts[i], json);
+                return httpGetOnce(attempts[i], json, sourceUrl, handler);
             } catch (HttpError e) {
                 last = e;
                 if (e.code != 403 && e.code != 429) throw e;
@@ -197,18 +235,29 @@ public class PinterestClient {
     }
 
     private String httpGetOnce(String url, boolean json) throws Exception {
+        return httpGetOnce(url, json, null, null);
+    }
+
+    private String httpGetOnce(String url, boolean json, String sourceUrl,
+                               String handler) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(15000);
         c.setReadTimeout(25000);
         c.setInstanceFollowRedirects(true);
-        c.setRequestProperty("User-Agent", UA);
+        c.setRequestProperty("User-Agent", WEB_UA);
         c.setRequestProperty("Accept-Language", "es-ES,es;q=0.9");
-        c.setRequestProperty("Referer", board.pageUrl());
+        c.setRequestProperty("Referer", sourceUrl != null
+                ? Config.PINTEREST_BASE_URL.replaceAll("/$", "") + sourceUrl
+                : board != null ? board.pageUrl()
+                : Config.PINTEREST_BASE_URL);
         if (json) {
             c.setRequestProperty("Accept", "application/json, text/javascript, */*; q=0.01");
             c.setRequestProperty("X-Requested-With", "XMLHttpRequest");
-            c.setRequestProperty("x-pinterest-pws-handler", "www/[username]/[slug].js");
-            c.setRequestProperty("x-pinterest-source-url", board.boardPath());
+            c.setRequestProperty("x-pinterest-pws-handler",
+                    handler != null ? handler : "www/[username]/[slug].js");
+            c.setRequestProperty("x-pinterest-source-url",
+                    sourceUrl != null ? sourceUrl
+                            : board != null ? board.boardPath() : "/");
             c.setRequestProperty("x-pinterest-appstate", "active");
         } else {
             c.setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
@@ -242,7 +291,7 @@ public class PinterestClient {
     }
 
     private String resourceUrl(String resource, JSONObject options) throws Exception {
-        return resourceUrl(resource, options, board.boardPath());
+        return resourceUrl(resource, options, requireBoard().boardPath());
     }
 
     private String resourceUrl(String resource, JSONObject options, String sourceUrl)
@@ -259,7 +308,7 @@ public class PinterestClient {
     // ---------- RSS (25 recientes) ----------
 
     public List<Pin> fetchRss() throws Exception {
-        String xml = httpGet(board.rssUrl(), false);
+        String xml = httpGet(requireBoard().rssUrl(), false);
         return parseRss(xml);
     }
 
@@ -304,67 +353,75 @@ public class PinterestClient {
     // ---------- Tablero y paginación ----------
 
     public BoardInfo resolveBoard() throws Exception {
+        requireBoard();
         BoardInfo info = new BoardInfo();
-        HttpError resourceError = null;
-        try {
-            JSONObject options = new JSONObject();
-            options.put("username", board.username);
-            options.put("slug", board.slug);
-            options.put("field_set_key", "detailed");
-            String body = httpGet(resourceUrl("BoardResource", options), true);
-            JSONObject root = new JSONObject(body);
-            JSONObject board = findBoardObject(root);
-            if (board != null) {
-                info.boardId = board.optString("id", "");
-                info.pinCount = board.optInt("pin_count", 0);
-            }
-        } catch (Exception e) {
-            // Aunque el recurso corte (401/403/429), la página HTML del
-            // tablero suele responder y trae board_id y pin_count en el
-            // JSON incrustado: se intenta antes de rendirse.
-            if (e instanceof HttpError) resourceError = (HttpError) e;
+        // 0) Id ya conocido del tablero elegido (p. ej. venido de la
+        // lista de tableros). Sin respaldos de ningún tablero concreto.
+        if (board.boardId != null && board.boardId.matches("\\d+")) {
+            info.boardId = board.boardId;
         }
-        if (info.boardId.isEmpty()) {
-            String html;
+        HttpError lastError = null;
+        // 1) BoardResource con dos field_set; parseo JSON y regex.
+        for (String fieldSet : new String[]{"detailed", "grid_item"}) {
+            if (!info.boardId.isEmpty() && info.pinCount > 0) break;
             try {
-                html = httpGet(board.pageUrl(), false);
-            } catch (Exception e) {
-                if (resourceError != null) throw resourceError;
-                throw e;
-            }
-            info.boardId = firstMatch(html, "\"board_id\"\\s*:\\s*\"?(\\d+)\"?");
-            if (info.boardId.isEmpty()) {
-                // objeto tablero dentro del JSON incrustado: id junto a pin_count
-                Matcher m = Pattern.compile("\"id\"\\s*:\\s*\"(\\d+)\"[^}]{0,400}?\"pin_count\"\\s*:\\s*(\\d+)").matcher(html);
-                if (m.find()) {
-                    info.boardId = m.group(1);
-                    info.pinCount = parseInt(m.group(2));
+                JSONObject options = new JSONObject();
+                options.put("username", board.username);
+                options.put("slug", board.slug);
+                options.put("field_set_key", fieldSet);
+                String body = httpGet(resourceUrl("BoardResource", options), true);
+                JSONObject found = findBoardObject(new JSONObject(body));
+                if (found != null) {
+                    if (info.boardId.isEmpty()) info.boardId = found.optString("id", "");
+                    if (info.pinCount == 0) info.pinCount = found.optInt("pin_count", 0);
                 }
-            }
-            if (info.pinCount == 0) {
-                info.pinCount = parseInt(firstMatch(html, "\"pin_count\"\\s*:\\s*(\\d+)"));
-            }
-            if (info.boardId.isEmpty() && resourceError != null) throw resourceError;
+                BoardInfoParser.Info parsed = BoardInfoParser.parse(
+                        body, board.username, board.slug);
+                if (info.boardId.isEmpty()) info.boardId = parsed.boardId;
+                if (info.pinCount == 0) info.pinCount = parsed.pinCount;
+            } catch (HttpError e) {
+                lastError = e;
+            } catch (Exception ignored) { }
         }
+        // 2) HTML del tablero en www y en es (JSON incrustado
+        // __PWS_DATA__ y variantes): aunque responda 200 con muro de
+        // login sin id, se prueba el otro host.
+        if (info.boardId.isEmpty() || info.pinCount == 0) {
+            String[] pages = {board.pageUrl(),
+                    "https://es.pinterest.com" + board.boardPath()};
+            for (String page : pages) {
+                if (!info.boardId.isEmpty() && info.pinCount > 0) break;
+                try {
+                    String html = httpGet(page, false);
+                    BoardInfoParser.Info parsed = BoardInfoParser.parse(
+                            html, board.username, board.slug);
+                    if (info.boardId.isEmpty()) info.boardId = parsed.boardId;
+                    if (info.pinCount == 0) info.pinCount = parsed.pinCount;
+                } catch (HttpError e) {
+                    lastError = e;
+                } catch (Exception ignored) { }
+            }
+        }
+        if (info.boardId.isEmpty() && lastError != null) throw lastError;
         return info;
     }
 
-    private static String firstMatch(String s, String regex) {
-        Matcher m = Pattern.compile(regex).matcher(s);
-        return m.find() ? m.group(1) : "";
-    }
-
-    private static int parseInt(String s) {
-        try { return Integer.parseInt(s); } catch (Exception e) { return 0; }
-    }
 
     /** Busca recursivamente un objeto que parezca el tablero (id + pin_count). */
-    private static JSONObject findBoardObject(Object node) {
+    private JSONObject findBoardObject(Object node) {
         if (node instanceof JSONObject) {
             JSONObject o = (JSONObject) node;
-            if (o.has("pin_count") && o.has("id") && o.optInt("pin_count", 0) > 0
-                    && !o.has("images")) {
-                return o;
+            if (o.has("pin_count") && o.has("id")
+                    && o.optString("id", "").matches("\\d+")) {
+                String url = o.optString("url", "");
+                String name = o.optString("name", "");
+                // El tablero puede traer images de portada: no excluirlo.
+                // Exigir que parezca ESTE tablero si trae url/nombre.
+                boolean urlOk = url.isEmpty() || url.contains(board.boardPath());
+                boolean nameOk = name.isEmpty()
+                        || name.equalsIgnoreCase(board.slug)
+                        || name.equalsIgnoreCase(board.displayName());
+                if (urlOk && nameOk) return o;
             }
             Iterator<String> keys = o.keys();
             while (keys.hasNext()) {
@@ -382,6 +439,7 @@ public class PinterestClient {
     }
 
     public Page fetchPage(String boardId, String bookmark) throws Exception {
+        requireBoard();
         JSONObject options = new JSONObject();
         options.put("board_id", boardId);
         options.put("board_url", board.boardPath());
@@ -496,18 +554,106 @@ public class PinterestClient {
     // ---------- Lista de tableros de la cuenta ----------
 
     /**
-     * Tableros del usuario dado, con la sesión del WebView si la hay.
-     * Prueba los recursos internos conocidos de lista de tableros y,
-     * si ninguno responde con tableros, parsea el HTML del perfil.
-     * Parseo defensivo (BoardListParser): si Pinterest cambia la forma,
-     * devuelve lo que encuentre y la app ofrece el respaldo manual.
+     * Descubre el usuario de la sesión (la app ya no trae ninguna cuenta
+     * precargada): lee la home autenticada y busca el usuario actual en
+     * el JSON incrustado. "" si no se puede saber.
      */
-    public List<BoardRef> fetchBoards(String username) throws Exception {
-        String user = username == null || username.trim().isEmpty()
-                ? board.username : username.trim();
-        String[] resources = {"BoardsResource", "UserBoardsResource",
-                "ProfileBoardsResource", "BoardsFeedResource"};
-        Exception last = null;
+    private String discoverUsername(List<String> attempts, int[] codes,
+                                    boolean[] flags) {
+        try {
+            String body = httpGet(Config.PINTEREST_BASE_URL, false);
+            String user = BoardListParser.currentUsername(body);
+            attempts.add("home: HTTP 200, usuario "
+                    + (user.isEmpty() ? "no encontrado" : "encontrado"));
+            if (!user.isEmpty()) return user;
+        } catch (Exception e) {
+            noteFailure(attempts, codes, flags, "home", e);
+        }
+        try {
+            String body = httpGet(Config.PINTEREST_BASE_URL + "_saved/", false);
+            String user = BoardListParser.currentUsername(body);
+            attempts.add("_saved: HTTP 200, usuario "
+                    + (user.isEmpty() ? "no encontrado" : "encontrado"));
+            return user;
+        } catch (Exception e) {
+            noteFailure(attempts, codes, flags, "_saved", e);
+            return "";
+        }
+    }
+
+    /** Anota un fallo sin datos sensibles y actualiza la clasificación. */
+    private static void noteFailure(List<String> attempts, int[] codes,
+                                    boolean[] flags, String what, Exception e) {
+        if (e instanceof HttpError) {
+            int code = ((HttpError) e).code;
+            attempts.add(what + ": HTTP " + code);
+            if (code == 401 || code == 403) codes[0] = code;
+            else if (code == 429) codes[1] = code;
+            else codes[2] = code;
+        } else {
+            attempts.add(what + ": sin respuesta (red)");
+            flags[0] = true;
+        }
+    }
+
+    /** Usuario de la sesión descubierta en la última lista de tableros. */
+    private volatile String discoveredUsername = "";
+    private volatile String boardsUsername = "";
+    private volatile String boardsResource = "";
+
+    public String discoveredUsername() { return discoveredUsername; }
+
+    /** Usuario cuyos tableros se listaron (descubierto o del tablero). */
+    public String boardsUsername() { return boardsUsername; }
+
+    /**
+     * Tableros de la cuenta. Orden de usuario: guardado, descubierto en
+     * la sesión y, si no hay ninguno (actualización desde el tablero
+     * precargado, donde account_username nunca se guardó), el dueño del
+     * tablero en uso. Prueba _saved, los recursos internos conocidos y
+     * el HTML del perfil/guardados; si todo falla lanza BoardsException
+     * clasificado (sesión, límite, red, parseo o HTTP) con diagnóstico
+     * copiable sin cookies.
+     */
+    public List<BoardRef> fetchBoards(String username, String fallbackUsername)
+            throws Exception {
+        List<String> attempts = new ArrayList<>();
+        int[] codes = new int[3]; // sesión, límite, otro HTTP
+        boolean[] flags = new boolean[2]; // red, parseo vacío
+        String account = username == null ? "" : username.trim();
+        String discovered = account.isEmpty()
+                ? discoverUsername(attempts, codes, flags) : "";
+        String user = BoardListLogic.resolveUsername(
+                account, discovered, fallbackUsername);
+        String source = BoardListLogic.usernameSource(
+                account, discovered, fallbackUsername);
+        discoveredUsername = discovered;
+        boardsUsername = user;
+
+        if (user.isEmpty()) {
+            try {
+                String html = httpGet(Config.PINTEREST_BASE_URL + "_saved/", false);
+                List<BoardRef> boards = BoardListParser.parse(html, "");
+                attempts.add("_saved lista: HTTP 200, " + boards.size()
+                        + " tableros");
+                if (!boards.isEmpty()) {
+                    discoveredUsername = BoardListParser.dominantUsername(boards);
+                    boardsUsername = discoveredUsername;
+                    return boards;
+                }
+                flags[1] = true;
+            } catch (Exception e) {
+                noteFailure(attempts, codes, flags, "_saved lista", e);
+            }
+            throw boardsError(codes, flags, source, attempts);
+        }
+
+        String[] resources = boardsResource.isEmpty()
+                ? new String[]{"BoardsResource", "UserBoardsResource",
+                        "ProfileBoardsResource", "BoardsFeedResource"}
+                : new String[]{boardsResource, "BoardsResource",
+                        "UserBoardsResource", "ProfileBoardsResource",
+                        "BoardsFeedResource"};
         for (String resource : resources) {
             try {
                 JSONObject options = new JSONObject();
@@ -516,22 +662,45 @@ public class PinterestClient {
                 options.put("page_size", 100);
                 options.put("sort", "last_pinned_to");
                 String body = httpGet(resourceUrl(resource, options,
-                        "/" + user + "/"), true);
+                        "/" + user + "/"), true,
+                        "/" + user + "/", "www/[username].js");
                 List<BoardRef> boards = BoardListParser.parse(body, user);
-                if (!boards.isEmpty()) return boards;
+                attempts.add(resource + ": HTTP 200, " + boards.size()
+                        + " tableros");
+                if (!boards.isEmpty()) {
+                    boardsResource = resource;
+                    return boards;
+                }
+                flags[1] = true;
             } catch (Exception e) {
-                last = e;
+                noteFailure(attempts, codes, flags, resource, e);
             }
         }
-        try {
-            String html = httpGet(Config.PINTEREST_BASE_URL + user + "/", false);
-            List<BoardRef> boards = BoardListParser.parse(html, user);
-            if (!boards.isEmpty()) return boards;
-        } catch (Exception e) {
-            last = e;
+        // HTML del perfil y de guardados: también sirve sin sesión si el
+        // usuario viene del tablero en uso (tableros públicos).
+        for (String path : new String[]{user + "/", user + "/_saved/"}) {
+            try {
+                String html = httpGet(Config.PINTEREST_BASE_URL + path, false);
+                List<BoardRef> boards = BoardListParser.parse(html, user);
+                attempts.add("perfil " + path + ": HTTP 200, "
+                        + boards.size() + " tableros");
+                if (!boards.isEmpty()) return boards;
+                flags[1] = true;
+            } catch (Exception e) {
+                noteFailure(attempts, codes, flags, "perfil " + path, e);
+            }
         }
-        if (last != null) throw last;
-        return new ArrayList<>();
+        throw boardsError(codes, flags, source, attempts);
+    }
+
+    private BoardsException boardsError(int[] codes, boolean[] flags,
+                                        String source, List<String> attempts) {
+        String kind = BoardListLogic.classify(
+                codes[0], codes[1], flags[0], flags[1], codes[2]);
+        int http = codes[0] > 0 ? codes[0]
+                : codes[1] > 0 ? codes[1] : codes[2];
+        return new BoardsException(kind, http, BoardListLogic.diagnostic(
+                kind, http, source, !discoveredUsername.isEmpty(), attempts));
     }
 
     // ---------- Fechas ----------

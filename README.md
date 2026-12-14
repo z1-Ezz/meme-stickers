@@ -1,4 +1,4 @@
-# Z_stickers
+# Zticky
 
 **Convierte un tablero de Pinterest en carpetas de stickers de WhatsApp, y enlaces de Twitter/X o GIF en stickers animados, desde el móvil y sin apps intermediarias.**
 
@@ -18,16 +18,20 @@ Trabajo de **Musse** creado para **Z** · firmado por **Z**.
 
 Tenía un tablero de Pinterest lleno de memes de reacción y quería usarlos como stickers de WhatsApp sin descargar imágenes una a una ni pasar por apps de terceros. Esta app hace justo eso:
 
-- **Interfaz blanca y pastel** (v1.2.0): cabecera «Tu tablero» con el tablero en uso, filtros por día (Todo / Hoy / Ayer / 7 días) siempre en la misma línea, cada uno en su color pastel, y rejilla de 2 columnas con pines grandes. Sin nombres: solo la imagen, una etiquetita con la fecha y un tick melocotón al seleccionar (máximo 30).
+- **Interfaz blanca pastel redondita** (v1.5.2): colores pastel, botones píldora redondos, filtros pastel por día (Todo / Hoy / Ayer / 7 días) en una línea, barra lateral pastel y rejilla de 2 columnas con pines grandes, con un pulido sutil de bordes y contraste. Sin nombres: solo la imagen, fecha pequeña y tick al seleccionar (máximo 30). Bienvenida solo la primera vez, novedades tras cada actualización y **Modificar logo** (acceso directo fijado en pantalla de inicio con un sticker del tablero recortado en redondo y centrado; el logo de Zticky sigue en el cajón de apps), **Reportar un problema** y **Compartir Zticky** (WhatsApp u otras apps, con enlace de descarga a Releases) en la barra lateral. «Tus tableros» usa el tablero en uso como respaldo si la cuenta aún no se descubrió tras actualizar, y distingue sesión caducada, límite de Pinterest, red y respuesta no reconocida, con diagnóstico copiable sin cookies.
 - **Cargar muchos más pines cuando tú lo pidas**: zona inferior fija que nunca tapa la rejilla, con contador, barrita de progreso y píldoras `+50` y `Todo`. Pagina el tablero entero de 50 en 50, con cancelación, deduplicación y caché local: lo cargado queda guardado en el móvil y la siguiente vez solo pide lo nuevo.
 - **Botón de WhatsApp con flecha de exportación ↗** en su hueco fijo de la zona inferior (nada flotante tapando pines), con el contador de seleccionados al lado. Al pulsarlo sube el panel **«Crear carpeta»**: pones el nombre y se crea el paquete.
 - **Exportación directa a WhatsApp** por la vía oficial de Android (ContentProvider + intent `ENABLE_STICKER_PACK`): cada carpeta lleva de 3 a 30 stickers en WebP 512×512 transparente y menos de 100 KB, con su icono tray 96×96. WhatsApp te pide confirmar la adición, como siempre.
 - **Modo GIF** (v1.1.0): el botón ▶ GIF de la zona inferior alterna entre stickers y GIF. En modo GIF pegas un enlace —un post de **Twitter/X con GIF/vídeo**, un `.gif`, un `.mp4` o un `.webm`— o compartes el enlace a la app desde X, y se convierte en el móvil a sticker animado y queda guardado en tu biblioteca GIF local. La rejilla los muestra animados, con su duración, y se seleccionan igual que los stickers. Pulsación larga para borrar un GIF de la biblioteca.
 - **Carpetas animadas**: WhatsApp no mezcla estáticos y animados, así que las carpetas de GIF van separadas (WebP animado 512×512, máx. 500 KB y 10 s por sticker, tray estático). La conversión usa una escalera adaptativa de fps/calidad/tamaño hasta cumplir el límite, sin librerías nativas: cada frame se codifica como WebP estático con Android y un muxer propio en Java (`WebpMuxer.java`) los envuelve como WebP animado. El decodificador GIF también es propio (`GifDecoder.java`).
-- **Arranque rápido**: los 25 pines más recientes llegan por el RSS público del tablero. Si Pinterest corta la paginación sin sesión, la app ofrece conectar tu cuenta de Pinterest una vez dentro de la propia app (WebView; solo quedan las cookies de sesión en tu móvil, sin guardar credenciales).
-- **Barra lateral, conectar y tus tableros** (v1.2.0): globito **⋯** arriba a la izquierda con las opciones limpias. La primera muestra tu tablero en uso (📌) y abre **«Tus tableros»**: tarjetas con portada, buscador y el actual marcado con ✓; tocas otro y se sincroniza al momento, con caché propia por tablero. La segunda, **🔐 Pinterest** (✓ verde con sesión), lleva a **«Conectar Pinterest»** si no has entrado —un botón grande; al iniciar sesión la app verifica la sesión (con ✕ para cancelar) y te muestra un popup para elegir tablero— o a «Tus tableros» si ya estás dentro, donde también cierras sesión. Sin sesión puedes usar un tablero público pegando su enlace. **Tirar hacia abajo** en la rejilla (estando arriba del todo) recarga desde el tablero seleccionado, y si la sesión caduca o Pinterest corta, la app te lleva a conectar sin perder lo cargado.
+- **Sin tablero precargado** (v1.4.0): la app no trae ningún tablero ni cuenta de serie. La primera vez pide pegar el enlace de un tablero público —avisando de que sin sesión Pinterest limita la carga a unos 25 pines— o iniciar sesión con correo y contraseña para elegir entre tus tableros con acceso total. Lo elegido queda guardado en el móvil y las actualizaciones conservan tablero, sesión, caché, exportados, carpetas y GIF. En la barra lateral, **Mira este ejemplo** muestra un tablero de memes de ejemplo con su enlace e captura de pantalla de la app con ese tablero cargado; solo se usa si tocas «Probar con este tablero».
+- **Arranque rápido**: con tablero elegido, los 25 pines más recientes llegan por el RSS público del tablero. Si Pinterest corta la paginación sin sesión, la app ofrece conectar tu cuenta de Pinterest una vez dentro de la propia app (WebView; solo quedan las cookies de sesión en tu móvil, sin guardar credenciales).
+- **Barra lateral, conectar y tus tableros** (v1.2.0): globito **⋯** arriba a la izquierda con las opciones limpias. La primera muestra tu tablero en uso () y abre **«Tus tableros»**: tarjetas con portada, buscador y el actual marcado con ✓; tocas otro y se sincroniza al momento, con caché propia por tablero. La segunda, **Pinterest** (✓ verde con sesión), lleva a **«Conectar Pinterest»** si no has entrado —un botón grande; al iniciar sesión la app verifica la sesión (con ✕ para cancelar, estado siempre visible y «Copiar diagnóstico» sin datos sensibles si la página se queda en blanco) y te muestra un popup para elegir tablero— o a «Tus tableros» si ya estás dentro, donde también cierras sesión. Solo correo y contraseña: entrar con Google no funciona dentro de la app (el botón se oculta en el login y Google bloquea su OAuth en WebViews embebidos); si tu cuenta se creó con Google, pon una contraseña de Pinterest desde «¿Olvidaste tu contraseña?» o sus ajustes en el navegador. Sin sesión puedes usar un tablero público pegando su enlace. **Tirar hacia abajo** en la rejilla (estando arriba del todo) recarga desde el tablero seleccionado, y si la sesión caduca o Pinterest corta, la app te lleva a conectar sin perder lo cargado.
 - **Carpetas locales** (v1.2.0): eliges una carpeta del dispositivo con el selector del sistema (SAF, permiso solo sobre esa carpeta, sin permisos peligrosos). Sus imágenes entran en la rejilla como stickers con distintivo «local» y sus GIF/vídeos cortos se importan al modo GIF.
-- **Ayuda dentro de la app** (v1.2.0): explica cada elemento, el aviso de Pinterest (anti-bot, sesiones en otros dispositivos, API v5) y el apartado legal/manifiesto.
+- **Exportados en gris** (v1.3.1): los stickers y GIF que ya has metido en una carpeta de WhatsApp salen en gris sombreado con la insignia «Exportado», para saber cuáles has usado; se pueden volver a seleccionar. El registro se guarda aparte de la caché y borrar la caché no lo borra. El botón de WhatsApp es un círculo menta pastel con el globo centrado y flecha de exportación ↗.
+- **Reconstrucción de exportados anteriores** (v1.3.2): lo exportado antes de la v1.3.1 no quedó registrado con su pin de origen, así que la app lo reconstruye por huella visual perceptual (dHash + pHash + aspecto + color por cuadrantes, umbral conservador): en segundo plano compara las carpetas ya creadas que guarda en el móvil con los pines cargados/cacheados, las imágenes locales y los GIF de la biblioteca, y marca en gris las coincidencias. Es progresivo —al abrir, al cargar +50/Todo, al refrescar o cambiar de tablero reintenta con lo nuevo— e idempotente, con las huellas cacheadas y límites de descarga por pasada. Si un sticker ya no está en el tablero o la coincidencia no es clara, queda sin marcar antes que marcar de más.
+- **Caché de pines** (v1.3.0): en la barra lateral, **Borrar caché** muestra cuánto ocupan los pines guardados y las imágenes en el móvil. Puedes borrarla ahora o programar el borrado automático cada 7/30/90 días o al llegar a 100 MB/500 MB/1 GB/2 GB. Solo se borra esa caché: el tablero, la sesión, las carpetas locales, la biblioteca GIF y el historial de exportados no se tocan.
+- **Ayuda dentro de la app** (v1.5.2): infografía/tutorial pastel paso a paso de qué hace cada cosa, con aviso de Pinterest/Google (solo correo) y apartado legal/manifiesto gratis.
 
 ## Instalar
 
@@ -55,9 +59,9 @@ Todo lo importante está en un solo sitio o en archivos sueltos y obvios. Desglo
 
 | Qué | Dónde | Cómo |
 |---|---|---|
-| Nombre en el launcher | `AndroidManifest.xml`, atributo `android:label="meme_ Stickers"` en `<application>` | Cambia el texto entre comillas. |
-| Nombre propuesto al crear una carpeta | `src/es/z/memestickers/Config.java`, constante `DEFAULT_PACK_NAME` | Por defecto se compone como `BOARD_SLUG + " de " + PUBLISHER`; pon el texto que quieras. |
-| Nombre propuesto al crear una carpeta animada | `Config.java`, constante `DEFAULT_GIF_PACK_NAME` | Por defecto `BOARD_SLUG + " GIF de " + PUBLISHER`. |
+| Nombre en el launcher | `AndroidManifest.xml`, atributo `android:label="Zticky"` en `<application>` | Cambia el texto entre comillas. |
+| Nombre propuesto al crear una carpeta | `src/es/z/memestickers/Config.java`, constante `DEFAULT_PACK_NAME` | Por defecto `Stickers de Z` (al elegir tablero se propone `<tablero> de Z`); pon el texto que quieras. |
+| Nombre propuesto al crear una carpeta animada | `Config.java`, constante `DEFAULT_GIF_PACK_NAME` | Por defecto `GIF de Z`. |
 | Autor que WhatsApp muestra en cada carpeta | `Config.java`, constante `PUBLISHER` | Cambia `"Z"` por tu firma. |
 
 Aviso: cambiar el **paquete** (`package="es.z.memestickers"` en `AndroidManifest.xml`, la carpeta `src/es/z/memestickers/` y las authorities del provider, ver apartado d) crea una app distinta para Android: se instalará al lado de la anterior y WhatsApp tratará sus carpetas como paquetes nuevos. Si solo quieres otro nombre visible, toca solo el `android:label`.
@@ -66,27 +70,24 @@ Aviso: cambiar el **paquete** (`package="es.z.memestickers"` en `AndroidManifest
 
 El icono es un adaptive icon vectorial:
 
-- **Dibujo**: `res/drawable/ic_launcher_foreground.xml` — vector de 108×108 dp (pila de stickers pastel menta/azul con la Z y play melocotón). Sustitúyelo por tu propio vector con el mismo nombre de archivo y no hay que tocar nada más.
+- **Dibujo**: `res/drawable/ic_launcher_foreground.xml` — vector de 108×108 dp (pila de stickers pastel azul/melocotón/menta con la Z lavanda, esquina despegada y play de GIF, como el logo de Canva). Sustitúyelo por tu propio vector con el mismo nombre de archivo y no hay que tocar nada más.
 - **Adaptive icon**: `res/mipmap-anydpi-v26/ic_launcher.xml` e `ic_launcher_round.xml` combinan fondo y primer plano. El fondo es `@color/bg`, definido en `res/values/styles.xml` (`#ffffff`); cambia ese color o apunta `<background>` a otro drawable.
 - **¿Prefieres PNG?** Borra la carpeta `res/mipmap-anydpi-v26/` y deja `ic_launcher.png` e `ic_launcher_round.png` en `res/mipmap-mdpi/`, `res/mipmap-hdpi/`, `res/mipmap-xhdpi/`, `res/mipmap-xxhdpi/` y `res/mipmap-xxxhdpi/` (48, 72, 96, 144 y 192 px). El manifest ya apunta a `@mipmap/ic_launcher` y `@mipmap/ic_launcher_round`.
 
 ### c) Tablero de Pinterest
 
-Desde la v1.2.0 el tablero se elige **dentro de la app** (globito ⋯ → tu tablero en uso → «Tus tableros», con tu sesión; o pegando el enlace de un tablero, también público sin sesión) y queda guardado en el móvil. `src/es/z/memestickers/Config.java` solo da el tablero **por defecto** para el primer arranque:
+No hay tablero por defecto ni cuenta precargada en el código. La primera vez, la app pide pegar el enlace de un tablero público (sin sesión, Pinterest limita la carga a unos 25 pines) o iniciar sesión con correo y contraseña para elegir entre tus tableros. El tablero elegido se guarda en el móvil (globito ⋯ → tu tablero en uso → «Tus tableros», o pegando un enlace) y las actualizaciones conservan lo guardado.
 
-```java
-public static final String PINTEREST_USERNAME = "zz0ne";  // usuario dueño del tablero, sin la arroba
-public static final String BOARD_SLUG = "meme_";          // tramo del tablero en la URL
-```
+La única referencia a un tablero concreto es el ejemplo de la barra lateral (**Mira este ejemplo**), el tablero de memes de Z (https://www.pinterest.com/zz0ne/meme_/), definido en `Config.java` como `EXAMPLE_USERNAME` / `EXAMPLE_SLUG` / `EXAMPLE_URL`: se muestra con su enlace y una captura de pantalla (res/drawable-nodpi/example_screenshot.webp), y solo se carga si el usuario toca «Probar con este tablero». Cambia esas constantes si quieres otro ejemplo, o quita la opción de `MainActivity.java` (`showExample`).
 
-De esas dos constantes se deriva el tablero por defecto; las URLs del tablero elegido se generan igual:
+Las URLs del tablero elegido se generan así:
 
 - Página del tablero: `https://www.pinterest.com/<usuario>/<tablero>/`
 - RSS de recientes: `https://www.pinterest.com/<usuario>/<tablero>.rss`
 - Paginación completa: recursos `BoardResource` (para resolver el tablero y su total de pines) y `BoardFeedResource` (páginas de 50 con cursor) de la web de Pinterest.
-- Detección de sesión iniciada y URL de login del WebView.
+- Lista de tus tableros: la app descubre el usuario de tu sesión al conectar (no viene ninguna cuenta de serie) y lo recuerda en el móvil.
 
-Requisitos: el tablero debe ser **público**. Los 25 recientes llegan sin sesión por RSS; para paginar el tablero entero, Pinterest puede cortar sin sesión, y entonces la app te ofrece conectar tu cuenta dentro de la app una vez.
+Requisitos: para usar un tablero sin sesión debe ser **público**. Los 25 recientes llegan sin sesión por RSS; para paginar el tablero entero, Pinterest puede cortar sin sesión, y entonces la app te ofrece conectar tu cuenta dentro de la app una vez.
 
 ### d) Colores, paquete y autoridad de WhatsApp
 
@@ -100,7 +101,7 @@ Por qué a veces la app se queda en 25 stickers, explicado sin rodeos: no es un 
 - **Sin iniciar sesión, solo 25 pines.** Pinterest está desplegando un bloqueo para visitantes no logueados: la página de un tablero solo trae los primeros 25 pines y corta la paginación aunque el tablero tenga cientos. Esos 25 son los mismos que devuelve el RSS público del tablero, que tampoco pagina: 25 recientes y nada más.
 - **La API interna de su web devuelve 403.** La web de Pinterest carga los datos con endpoints internos no documentados (`/resource/...`). Sin las cabeceras exactas de su web, o si la petición huele a automatización, responde 403 de forma intermitente. La app reintenta con las cabeceras completas y cambiando entre `www.pinterest.com` y `es.pinterest.com`, pero esa vía anónima está diseñada para cortarse y puede desaparecer sin aviso.
 - **La API oficial v5 no sirve para cuentas personales.** Desde el 14 de septiembre de 2026, las apps nuevas reciben `403 PINNER_DATA_ACCESS_DENIED` al leer tableros y pines de cuentas personales, incluso los de la propia cuenta que autorizó la app. Pinterest lo confirmó en su comunidad oficial: ese acceso queda para cuentas business y apps registradas antes de esa fecha. Convertir la cuenta a business es gratis y reversible, pero exige registro de app, revisión manual sin plazo garantizado y gestionar tokens OAuth, desproporcionado para una app personal de stickers.
-- **Con sesión sí pagina.** Verificado en diciembre de 2026 con la sesión del dueño del tablero: con la cuenta iniciada, el tablero pagina más allá de los 25 sin muro ni 403. Por eso la app ofrece conectar tu cuenta de Pinterest una vez dentro de la propia app si la carga anónima se corta; solo quedan las cookies de sesión en tu móvil, nunca en este repo ni en la APK.
+- **Con sesión sí pagina.** Verificado en diciembre de 2026 con sesión iniciada: con la cuenta iniciada, el tablero pagina más allá de los 25 sin muro ni 403. Por eso la app ofrece conectar tu cuenta de Pinterest una vez dentro de la propia app si la carga anónima se corta; solo quedan las cookies de sesión en tu móvil, nunca en este repo ni en la APK.
 - **Ojo con los términos:** Pinterest prohíbe el scraping automatizado en sus términos y en sus guías para desarrolladores. Usar tu propia sesión en tu propia app es tu decisión, pero el riesgo si Pinterest marca la actividad como bot es un bloqueo temporal o la desactivación de la cuenta. Ritmo humano, pocas peticiones y solo lectura de tu propio tablero reducen ese riesgo, no lo eliminan.
 - **Vía recomendada a futuro: catálogo propio.** Exportar el tablero una vez con tu sesión, generar un índice JSON alojado en este repo y que la app lea de ahí, usando el RSS para detectar pines nuevos entre exportaciones. Cero 403, cero coste y sin exponer la cuenta cada vez que abres la app; a cambio, el catálogo se actualiza por tandas y no en vivo.
 
@@ -121,12 +122,17 @@ Fuentes: [comunidad oficial de Pinterest sobre `PINNER_DATA_ACCESS_DENIED`](http
 AndroidManifest.xml        paquete, label, icono, provider de WhatsApp
 build.sh                   compilación sin Gradle
 src/es/z/memestickers/
-  Config.java              ← tablero por defecto y firma (el tablero se elige en la app)
-  MainActivity.java        interfaz (rejilla, barra lateral +, ayuda, modo GIF)
+  Config.java              ← firma, login y tablero de ejemplo (sin tablero por defecto)
+  MainActivity.java        interfaz (bienvenida, rejilla, barra lateral ⋯, ejemplo, ayuda, modo GIF)
   PinterestClient.java     RSS, paginación y lista de tableros
   BoardRef.java            referencia a un tablero (rutas, caché por tablero)
   BoardListParser.java     parseo defensivo de la lista de tableros
   PinStore.java            caché y paginación por tablero
+  ExportedIds.java       claves estables de exportados (pin/imagen/local/GIF)
+  ExportedStore.java     registro persistente de exportados, aparte de la caché
+  VisualHash.java        huella visual perceptual (dHash/pHash/aspecto/color)
+  ExportedReconstructor.java reconstrucción progresiva de exportados anteriores
+  CachePolicy.java         tamaño legible y borrado automático de caché
   PinMerge.java            fusión/deduplicación de pines (refresco)
   LocalFolderStore.java    carpetas locales SAF (escaneo y permisos)
   LocalFiles.java          clasificación de archivos locales
@@ -146,7 +152,7 @@ docs/                      imágenes y texto de publicación
 
 ## Legal y manifiesto
 
-Z_stickers es una app de libre distribución y sin ánimo de lucro. Apoya el código libre y abierto —licencia MIT, código en GitHub para usar, estudiar, modificar y compartir— y el uso de la inteligencia artificial para democratizar la programación: que cualquier persona pueda crear sus propias herramientas sin ser programadora profesional.
+Zticky (antes Z_stickers) es una app de libre distribución y sin ánimo de lucro. Apoya el código libre y abierto —licencia MIT, código en GitHub para usar, estudiar, modificar y compartir— y el uso de la inteligencia artificial para democratizar la programación: que cualquier persona pueda crear sus propias herramientas sin ser programadora profesional.
 
 Esta app es y siempre será gratis, sin anuncios ni pagos. Las imágenes de los pines pertenecen a sus autores y son para uso personal, no comercial. Sin garantías: úsala bajo tu responsabilidad.
 

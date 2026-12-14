@@ -93,17 +93,6 @@ public final class WebpMuxer {
     }
 
     /** Lista de fourcc de primer nivel, para tests y diagnóstico. */
-    public static List<String> chunkNames(byte[] webp) {
-        List<String> out = new ArrayList<>();
-        if (webp == null || webp.length < 12) return out;
-        int off = 12;
-        while (off + 8 <= webp.length) {
-            out.add(new String(webp, off, 4, java.nio.charset.StandardCharsets.US_ASCII));
-            long size = u32(webp, off + 4);
-            off += 8 + size + (size & 1);
-        }
-        return out;
-    }
 
     private static byte[] findChunk(byte[] webp, String fourcc) {
         if (webp == null || webp.length < 20) return null;
