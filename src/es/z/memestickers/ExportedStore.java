@@ -35,6 +35,11 @@ public class ExportedStore {
         return ExportedIds.isExported(ids, ExportedIds.gifKeys(item));
     }
 
+    /** Copia del registro para filtrar la rejilla (exportadas ocultas). */
+    public synchronized Set<String> snapshotIds() {
+        return new HashSet<>(ids);
+    }
+
     /** Marca como exportados todos los pines de una carpeta lanzada. */
     /** Devuelve cuántos pines eran nuevos en el registro. */
     public synchronized int markPins(Collection<Pin> pins) {

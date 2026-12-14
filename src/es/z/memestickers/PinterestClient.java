@@ -329,13 +329,14 @@ public class PinterestClient {
             Matcher lm = linkP.matcher(item);
             String link = lm.find() ? unescape(lm.group(1).trim()) : "";
             Matcher idm = pinIdP.matcher(link);
-            p.id = idm.find() ? idm.group(1) : String.valueOf(Math.abs(img.hashCode()));
+            p.id = idm.find() ? idm.group(1) : ""; // sin id: identidad por imagen
             p.thumbUrl = resizePinimg(img, "474x");
             p.fullUrl = resizePinimg(img, "736x");
             Matcher dm = dateP.matcher(item);
             if (dm.find()) p.createdAt = parseDate(unescape(dm.group(1).trim()));
             out.add(p);
         }
+        PinMerge.dedupe(out);
         return out;
     }
 
@@ -466,6 +467,7 @@ public class PinterestClient {
         Set<String> seen = new HashSet<>();
         collectPins(data != null ? data : root, page.pins, seen);
         if (page.pins.isEmpty() && data != null) collectPins(root, page.pins, seen);
+        PinMerge.dedupe(page.pins);
 
         String bm = "";
         if (rr != null) {
@@ -496,7 +498,14 @@ public class PinterestClient {
             JSONObject o = (JSONObject) node;
             Pin p = asPin(o);
             if (p != null) {
-                if (seen.add(p.key())) out.add(p);
+                boolean dup = false;
+                for (String k : PinIdentity.keys(p)) {
+                    if (seen.contains(k)) { dup = true; break; }
+                }
+                if (!dup) {
+                    seen.addAll(PinIdentity.keys(p));
+                    out.add(p);
+                }
                 return; // no bajar dentro de un pin ya recogido
             }
             Iterator<String> keys = o.keys();
@@ -526,7 +535,7 @@ public class PinterestClient {
         if (!type.isEmpty() && !"pin".equals(type)) return null;
         if (type.isEmpty() && !id.matches("\\d+")) return null;
         Pin p = new Pin();
-        p.id = id.isEmpty() ? String.valueOf(Math.abs(full.hashCode())) : id;
+        p.id = id; // sin id: identidad por imagen normalizada
         p.fullUrl = full;
         p.thumbUrl = thumb.isEmpty() ? resizePinimg(full, "474x") : thumb;
         Object created = o.opt("created_at");

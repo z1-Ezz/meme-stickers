@@ -15,8 +15,11 @@ public class Pin {
         return localUri != null && !localUri.isEmpty();
     }
 
+    /** Clave principal estable (ver PinIdentity): imagen normalizada,
+     *  URI local o id real. Misma imagen = misma clave, venga de
+     *  donde venga y con el tamaño de pinimg que venga. */
     public String key() {
-        return id != null && !id.isEmpty() ? id : fullUrl;
+        return PinIdentity.primaryKey(this);
     }
 
     public JSONObject toJson() {

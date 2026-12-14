@@ -171,11 +171,17 @@ public class PinStore {
                 if (!p.fullUrl.isEmpty() || !p.thumbUrl.isEmpty() || p.isLocal()) out.add(p);
             }
         } catch (Exception ignored) { }
+        // Cero duplicados antes de entrar: si la caché traía pines
+        // repetidos (versiones/fuentes anteriores), se limpian y la
+        // caché queda reescrita ya sin duplicados.
+        int removed = PinMerge.dedupe(out);
         PinMerge.sort(out);
+        if (removed > 0) save(out);
         return out;
     }
 
     public synchronized void save(List<Pin> pins) {
+        PinMerge.dedupe(pins); // la caché nunca guarda duplicados
         File file = cacheFile();
         if (file == null) return;
         try {

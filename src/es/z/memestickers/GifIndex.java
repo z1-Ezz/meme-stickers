@@ -61,7 +61,25 @@ public final class GifIndex {
             it.sizeBytes = longField(obj, "sizeBytes");
             if (!it.id.isEmpty()) out.add(it);
         }
+        dedupe(out);
         return out;
+    }
+
+    /** Cero GIF duplicados: mismo id o mismo origen normalizado. */
+    public static int dedupe(List<Item> items) {
+        if (items == null || items.size() < 2) return 0;
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        java.util.Iterator<Item> it = items.iterator();
+        int removed = 0;
+        while (it.hasNext()) {
+            Item item = it.next();
+            java.util.List<String> keys = ExportedIds.gifKeys(item);
+            boolean dup = false;
+            for (String k : keys) if (seen.contains(k)) { dup = true; break; }
+            if (dup) { it.remove(); removed++; }
+            else seen.addAll(keys);
+        }
+        return removed;
     }
 
     private static String stringField(String obj, String name) {

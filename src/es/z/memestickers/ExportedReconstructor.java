@@ -87,8 +87,11 @@ public class ExportedReconstructor {
                                       List<GifIndex.Item> gifs,
                                       Callback callback) {
         pendingPins = new ArrayList<>(pins);
+        PinMerge.dedupe(pendingPins);
         pendingLocals = new ArrayList<>(locals);
+        PinMerge.dedupe(pendingLocals);
         pendingGifs = new ArrayList<>(gifs);
+        GifIndex.dedupe(pendingGifs);
         pendingCallback = callback;
         if (running) return;
         running = true;

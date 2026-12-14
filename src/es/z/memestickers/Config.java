@@ -60,7 +60,7 @@ public final class Config {
     public static final String GITHUB_RELEASES_URL = GITHUB_URL + "/releases";
 
     /** Versión instalada (debe coincidir con versionName del manifest). */
-    public static final String VERSION_NAME = "1.6.2";
+    public static final String VERSION_NAME = "1.6.3";
 
     /**
      * Última release pública en GitHub (API sin cuenta). La app la

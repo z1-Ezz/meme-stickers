@@ -12,6 +12,7 @@ import es.z.memestickers.LoginUrlGuard;
 import es.z.memestickers.LogoCrop;
 import es.z.memestickers.Pin;
 import es.z.memestickers.PinMerge;
+import es.z.memestickers.PinVisibility;
 import es.z.memestickers.UpdateCheck;
 import es.z.memestickers.VisualHash;
 
@@ -156,6 +157,84 @@ public class PureTests {
                 "merge rellena fecha y ordena");
         check(base.get(2).id.equals("1"), "merge orden descendente");
         check(PinMerge.merge(base, nuevos) == 0, "segundo refresco sin novedades");
+
+        // Cero duplicados (v1.6.3): identidad multi-clave entre fuentes
+        Pin rssSinId = new Pin();
+        rssSinId.fullUrl = "https://i.pinimg.com/736x/aa/bb/meme.jpg?x=1";
+        rssSinId.thumbUrl = "https://i.pinimg.com/474x/aa/bb/meme.jpg";
+        Pin paginaConId = new Pin();
+        paginaConId.id = "777";
+        paginaConId.fullUrl = "https://i.pinimg.com/originals/aa/bb/meme.jpg";
+        paginaConId.createdAt = 5000;
+        check(rssSinId.key().equals(paginaConId.key()),
+                "dedupe: RSS sin id y página con id, misma clave");
+        List<Pin> cacheSucia = new ArrayList<>();
+        cacheSucia.add(rssSinId);
+        cacheSucia.add(paginaConId);
+        Pin repin = new Pin();
+        repin.id = "888"; // misma imagen, otro pin
+        repin.fullUrl = "http://I.PINIMG.COM/236x/aa/bb/meme.jpg#frag";
+        cacheSucia.add(repin);
+        check(PinMerge.dedupe(cacheSucia) == 2 && cacheSucia.size() == 1,
+                "dedupe caché: id/tamaño/query/http/repin fusionados");
+        check(cacheSucia.get(0).id.equals("777")
+                && cacheSucia.get(0).createdAt == 5000,
+                "dedupe fusiona id y fecha en el superviviente");
+        check(PinMerge.dedupe(cacheSucia) == 0, "dedupe idempotente");
+        Pin distinto = new Pin();
+        distinto.id = "999";
+        distinto.fullUrl = "https://i.pinimg.com/736x/aa/bb/otro.jpg";
+        List<Pin> conDistinto = new ArrayList<>(cacheSucia);
+        conDistinto.add(distinto);
+        check(PinMerge.dedupe(conDistinto) == 0 && conDistinto.size() == 2,
+                "dedupe: meme distinto no se fusiona");
+        // Duplicados dentro de la base y dentro de la página nueva
+        List<Pin> baseDup = new ArrayList<>();
+        baseDup.add(pin("10", 100)); baseDup.add(pin("10", 100));
+        List<Pin> pagDup = new ArrayList<>();
+        pagDup.add(pin("11", 200)); pagDup.add(pin("11", 200));
+        pagDup.add(pin("10", 300));
+        check(PinMerge.merge(baseDup, pagDup) == 1 && baseDup.size() == 2,
+                "merge limpia base y página duplicadas");
+        check(PinMerge.merge(baseDup, pagDup) == 0 && baseDup.size() == 2,
+                "merge idempotente entre páginas solapadas");
+        // Locales: misma URI por carpetas solapadas; local != pin
+        Pin loc1 = new Pin();
+        loc1.id = "local:content://tree/a/document/foto.jpg";
+        loc1.localUri = "content://tree/a/document/foto.jpg";
+        Pin loc2 = new Pin();
+        loc2.localUri = "content://tree/a/document/foto.jpg";
+        Pin loc3 = new Pin();
+        loc3.localUri = "content://tree/b/document/foto.jpg";
+        List<Pin> locales = new ArrayList<>();
+        locales.add(loc1); locales.add(loc2); locales.add(loc3);
+        check(PinMerge.dedupe(locales) == 1 && locales.size() == 2,
+                "dedupe locales solapadas, ruta distinta se conserva");
+        // Orden estable: misma fecha, desempate determinista por clave
+        List<Pin> orden = new ArrayList<>();
+        orden.add(pin("30", 1000)); orden.add(pin("20", 1000));
+        orden.add(pin("40", 0));
+        PinMerge.sort(orden);
+        check(orden.get(2).id.equals("40"), "orden: sin fecha al final");
+        List<Pin> orden2 = new ArrayList<>(orden);
+        PinMerge.sort(orden2);
+        check(orden.get(0).id.equals(orden2.get(0).id)
+                && orden.get(1).id.equals(orden2.get(1).id),
+                "orden estable y determinista");
+        // GIF: mismo origen con query o mismo id no duplican
+        GifIndex.Item g1 = new GifIndex.Item();
+        g1.id = "gif_1"; g1.sourceUrl = "https://x.example/a.mp4?tag=1";
+        GifIndex.Item g2 = new GifIndex.Item();
+        g2.id = "gif_2"; g2.sourceUrl = "https://x.example/a.mp4";
+        GifIndex.Item g3 = new GifIndex.Item();
+        g3.id = "gif_1"; g3.sourceUrl = "https://x.example/b.mp4";
+        GifIndex.Item g4 = new GifIndex.Item();
+        g4.id = "gif_4"; g4.sourceUrl = "https://x.example/c.mp4";
+        List<GifIndex.Item> gifList = new ArrayList<>();
+        gifList.add(g1); gifList.add(g2); gifList.add(g3); gifList.add(g4);
+        check(GifIndex.dedupe(gifList) == 2 && gifList.size() == 2,
+                "dedupe GIF por origen e id");
+        check(GifIndex.dedupe(gifList) == 0, "dedupe GIF idempotente");
 
         // Enlace pegado: URL completa, subdominios, barra final, usuario/slug
         BoardRef pegado = BoardRef.parsePasted(
@@ -320,6 +399,67 @@ public class PureTests {
                 "manual: local marcado exportado");
         check(!ExportedIds.isExported(manualReg, ExportedIds.pinKeys(other)),
                 "manual: no elegido sigue sin marcar");
+
+        // Exportadas ocultas del feed (v1.6.3): filtrado puro
+        long hoy0 = 2000000000000L;
+        Pin visHoy = pin("501", hoy0 + 1000);
+        Pin expHoy = pin("502", hoy0 + 2000);
+        Pin expAyer = pin("503", hoy0 - 1000);
+        Pin locExp = new Pin();
+        locExp.localUri = "content://tree/a/document/exp.jpg";
+        locExp.createdAt = hoy0 + 3000;
+        Pin locVis = new Pin();
+        locVis.localUri = "content://tree/a/document/vis.jpg";
+        locVis.createdAt = hoy0 + 4000;
+        List<Pin> feed = new ArrayList<>();
+        feed.add(locVis); feed.add(locExp); feed.add(expHoy);
+        feed.add(visHoy); feed.add(expAyer);
+        Set<String> expReg = new HashSet<>();
+        expReg.addAll(ExportedIds.pinKeys(expHoy));
+        expReg.addAll(ExportedIds.pinKeys(expAyer));
+        expReg.addAll(ExportedIds.pinKeys(locExp));
+        PinVisibility.Result ocultas = PinVisibility.filter(
+                feed, expReg, false, 0, hoy0);
+        check(ocultas.visible.size() == 2
+                && ocultas.visible.contains(visHoy)
+                && ocultas.visible.contains(locVis),
+                "exportadas ocultas: solo visibles en el feed");
+        check(ocultas.hiddenExported == 3
+                && ocultas.exportedInFilter == 3,
+                "exportadas ocultas: contador de ocultas");
+        PinVisibility.Result mostradas = PinVisibility.filter(
+                feed, expReg, true, 0, hoy0);
+        check(mostradas.visible.size() == 5
+                && mostradas.hiddenExported == 0,
+                "exportadas mostradas: todas en gris y seleccionables");
+        PinVisibility.Result hoyOcultas = PinVisibility.filter(
+                feed, expReg, false, 1, hoy0);
+        check(hoyOcultas.visible.size() == 2
+                && hoyOcultas.hiddenExported == 2,
+                "filtro hoy + exportadas ocultas combinados");
+        PinVisibility.Result ayerMostradas = PinVisibility.filter(
+                feed, expReg, true, 2, hoy0);
+        check(ayerMostradas.visible.size() == 1
+                && ayerMostradas.visible.contains(expAyer),
+                "filtro ayer mostrando exportadas");
+        check(PinVisibility.filter(null, expReg, false, 0, hoy0)
+                .visible.isEmpty(), "filtrado null seguro");
+        check(PinVisibility.filter(feed, null, false, 0, hoy0)
+                .visible.size() == 5, "sin registro no se oculta nada");
+        PinVisibility.Result semanaOcultas = PinVisibility.filter(
+                feed, expReg, false, 3, hoy0);
+        check(semanaOcultas.visible.size() == 2
+                && semanaOcultas.hiddenExported == 3
+                && semanaOcultas.exportedInFilter == 3,
+                "filtro 7 días + exportadas ocultas combinados");
+        check(ocultas.visible.get(0) == locVis
+                && ocultas.visible.get(1) == visHoy
+                && feed.size() == 5,
+                "exportadas ocultas: orden conservado, entrada intacta");
+        check(PinVisibility.label(false).equals("◎ Exportadas"),
+                "globito ◎ cuando están ocultas");
+        check(PinVisibility.label(true).equals("◉ Exportadas"),
+                "globito ◉ cuando se ven en gris");
 
         // ExportedIds: GIF por id y por origen
         GifIndex.Item gif = new GifIndex.Item();
@@ -495,7 +635,7 @@ public class PureTests {
                 .equals("https://example.com/r"), "download página");
         check(UpdateCheck.parseRelease("{}") == null, "release vacía");
         check(UpdateCheck.parseRelease(null) == null, "release null");
-        check(Config.VERSION_NAME.equals("1.6.2"), "versión config");
+        check(Config.VERSION_NAME.equals("1.6.3"), "versión config");
         check(Config.LEGAL_URL.endsWith("/blob/main/LICENSE"), "legal url");
 
         // Appearance: fondo siempre pastel, blanco/negro/sistema

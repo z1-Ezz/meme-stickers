@@ -39,6 +39,7 @@ public class GifLibrary {
         for (GifIndex.Item it : readIndex()) {
             if (webpFile(it).exists()) items.add(it);
         }
+        GifIndex.dedupe(items);
         Collections.sort(items, new Comparator<GifIndex.Item>() {
             @Override public int compare(GifIndex.Item a, GifIndex.Item b) {
                 return Long.compare(b.createdAt, a.createdAt);
@@ -50,8 +51,10 @@ public class GifLibrary {
     /** GIF ya importado desde esa URL, o null. */
     public synchronized GifIndex.Item findBySource(String sourceUrl) {
         if (sourceUrl == null || sourceUrl.isEmpty()) return null;
+        String wanted = ExportedIds.normalizeUri(sourceUrl);
         for (GifIndex.Item it : readIndex()) {
-            if (sourceUrl.equals(it.sourceUrl) && webpFile(it).exists()) return it;
+            if (wanted.equals(ExportedIds.normalizeUri(it.sourceUrl))
+                    && webpFile(it).exists()) return it;
         }
         return null;
     }
@@ -59,6 +62,8 @@ public class GifLibrary {
     public synchronized GifIndex.Item add(String sourceUrl, long durationMs,
                                           byte[] animatedWebp, byte[] posterPng)
             throws Exception {
+        GifIndex.Item existing = findBySource(sourceUrl);
+        if (existing != null) return existing; // cero duplicados
         GifIndex.Item item = new GifIndex.Item();
         item.id = "gif_" + Long.toString(System.currentTimeMillis(), 36)
                 + "_" + Integer.toString((int) (Math.random() * 46656), 36);
@@ -70,6 +75,7 @@ public class GifLibrary {
         if (posterPng != null) write(posterFile(item), posterPng);
         List<GifIndex.Item> items = readIndex();
         items.add(item);
+        GifIndex.dedupe(items);
         writeIndex(items);
         return item;
     }
