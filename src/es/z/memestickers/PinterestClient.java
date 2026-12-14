@@ -24,16 +24,24 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Acceso al tablero público de Pinterest definido en Config.
- * Arranque por RSS (25 recientes) y paginación con el recurso interno
- * BoardFeedResource, el mismo que usa la web de Pinterest. Es una vía no
- * oficial: Pinterest puede cambiarla o cortarla sin sesión.
+ * Acceso al tablero de Pinterest seleccionado en la app (Config.java
+ * solo aporta el por defecto). Arranque por RSS (25 recientes) y
+ * paginación con el recurso interno BoardFeedResource, el mismo que
+ * usa la web de Pinterest. Es una vía no oficial: Pinterest puede
+ * cambiarla o cortarla sin sesión.
  */
 public class PinterestClient {
-    // Derivados de Config: cambia el tablero allí, no aquí.
-    public static final String BOARD_URL = Config.BOARD_PATH;
-    public static final String BOARD_PAGE = Config.BOARD_PAGE;
-    private static final String RSS_URL = Config.RSS_URL;
+    private BoardRef board = BoardRef.defaultBoard();
+
+    public PinterestClient() { }
+
+    public PinterestClient(BoardRef board) { setBoard(board); }
+
+    public void setBoard(BoardRef board) {
+        if (board != null) this.board = board;
+    }
+
+    public BoardRef getBoard() { return board; }
     private static final String UA =
             "Mozilla/5.0 (Linux; Android 15; Pixel 8 Pro) AppleWebKit/537.36 " +
             "(KHTML, like Gecko) Chrome/138.0.0.0 Mobile Safari/537.36";
@@ -96,6 +104,25 @@ public class PinterestClient {
         return sessionCookies() != null;
     }
 
+    /** Cierra la sesión de Pinterest borrando sus cookies del WebView. */
+    public static void logout() {
+        try {
+            CookieManager cm = CookieManager.getInstance();
+            for (String host : HOSTS) {
+                String cookies = cm.getCookie("https://" + host + "/");
+                if (cookies == null) continue;
+                for (String part : cookies.split(";")) {
+                    String name = part.trim().split("=", 2)[0];
+                    if (!name.isEmpty()) {
+                        cm.setCookie("https://" + host + "/",
+                                name + "=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/");
+                    }
+                }
+            }
+            cm.flush();
+        } catch (Exception ignored) { }
+    }
+
     // ---------- HTTP ----------
 
     /**
@@ -103,7 +130,7 @@ public class PinterestClient {
      * host alternativo (www <-> es) con las mismas cabeceras completas,
      * y un último intento en el host original. Máximo 3 intentos.
      */
-    private static String httpGet(String url, boolean json) throws Exception {
+    private String httpGet(String url, boolean json) throws Exception {
         String alt = swapHost(url);
         String[] attempts = alt.equals(url)
                 ? new String[]{url}
@@ -133,19 +160,19 @@ public class PinterestClient {
         return url;
     }
 
-    private static String httpGetOnce(String url, boolean json) throws Exception {
+    private String httpGetOnce(String url, boolean json) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(15000);
         c.setReadTimeout(25000);
         c.setInstanceFollowRedirects(true);
         c.setRequestProperty("User-Agent", UA);
         c.setRequestProperty("Accept-Language", "es-ES,es;q=0.9");
-        c.setRequestProperty("Referer", BOARD_PAGE);
+        c.setRequestProperty("Referer", board.pageUrl());
         if (json) {
             c.setRequestProperty("Accept", "application/json, text/javascript, */*; q=0.01");
             c.setRequestProperty("X-Requested-With", "XMLHttpRequest");
             c.setRequestProperty("x-pinterest-pws-handler", "www/[username]/[slug].js");
-            c.setRequestProperty("x-pinterest-source-url", BOARD_URL);
+            c.setRequestProperty("x-pinterest-source-url", board.boardPath());
             c.setRequestProperty("x-pinterest-appstate", "active");
         } else {
             c.setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
@@ -178,12 +205,17 @@ public class PinterestClient {
         return sb.toString();
     }
 
-    private static String resourceUrl(String resource, JSONObject options) throws Exception {
+    private String resourceUrl(String resource, JSONObject options) throws Exception {
+        return resourceUrl(resource, options, board.boardPath());
+    }
+
+    private String resourceUrl(String resource, JSONObject options, String sourceUrl)
+            throws Exception {
         JSONObject data = new JSONObject();
         data.put("options", options);
         data.put("context", new JSONObject());
         return Config.PINTEREST_BASE_URL + "resource/" + resource + "/get/?source_url="
-                + URLEncoder.encode(BOARD_URL, "UTF-8")
+                + URLEncoder.encode(sourceUrl, "UTF-8")
                 + "&data=" + URLEncoder.encode(data.toString(), "UTF-8")
                 + "&_=" + System.currentTimeMillis();
     }
@@ -191,7 +223,7 @@ public class PinterestClient {
     // ---------- RSS (25 recientes) ----------
 
     public List<Pin> fetchRss() throws Exception {
-        String xml = httpGet(RSS_URL, false);
+        String xml = httpGet(board.rssUrl(), false);
         return parseRss(xml);
     }
 
@@ -240,8 +272,8 @@ public class PinterestClient {
         HttpError resourceError = null;
         try {
             JSONObject options = new JSONObject();
-            options.put("username", Config.PINTEREST_USERNAME);
-            options.put("slug", Config.BOARD_SLUG);
+            options.put("username", board.username);
+            options.put("slug", board.slug);
             options.put("field_set_key", "detailed");
             String body = httpGet(resourceUrl("BoardResource", options), true);
             JSONObject root = new JSONObject(body);
@@ -259,7 +291,7 @@ public class PinterestClient {
         if (info.boardId.isEmpty()) {
             String html;
             try {
-                html = httpGet(BOARD_PAGE, false);
+                html = httpGet(board.pageUrl(), false);
             } catch (Exception e) {
                 if (resourceError != null) throw resourceError;
                 throw e;
@@ -316,7 +348,7 @@ public class PinterestClient {
     public Page fetchPage(String boardId, String bookmark) throws Exception {
         JSONObject options = new JSONObject();
         options.put("board_id", boardId);
-        options.put("board_url", BOARD_URL);
+        options.put("board_url", board.boardPath());
         options.put("field_set_key", "react_grid_pin");
         options.put("filter_section_pins", true);
         options.put("sort", "default");
@@ -423,6 +455,47 @@ public class PinterestClient {
             }
         }
         return "";
+    }
+
+    // ---------- Lista de tableros de la cuenta ----------
+
+    /**
+     * Tableros del usuario dado, con la sesión del WebView si la hay.
+     * Prueba los recursos internos conocidos de lista de tableros y,
+     * si ninguno responde con tableros, parsea el HTML del perfil.
+     * Parseo defensivo (BoardListParser): si Pinterest cambia la forma,
+     * devuelve lo que encuentre y la app ofrece el respaldo manual.
+     */
+    public List<BoardRef> fetchBoards(String username) throws Exception {
+        String user = username == null || username.trim().isEmpty()
+                ? board.username : username.trim();
+        String[] resources = {"BoardsResource", "UserBoardsResource",
+                "ProfileBoardsResource", "BoardsFeedResource"};
+        Exception last = null;
+        for (String resource : resources) {
+            try {
+                JSONObject options = new JSONObject();
+                options.put("username", user);
+                options.put("field_set_key", "grid_item");
+                options.put("page_size", 100);
+                options.put("sort", "last_pinned_to");
+                String body = httpGet(resourceUrl(resource, options,
+                        "/" + user + "/"), true);
+                List<BoardRef> boards = BoardListParser.parse(body, user);
+                if (!boards.isEmpty()) return boards;
+            } catch (Exception e) {
+                last = e;
+            }
+        }
+        try {
+            String html = httpGet(Config.PINTEREST_BASE_URL + user + "/", false);
+            List<BoardRef> boards = BoardListParser.parse(html, user);
+            if (!boards.isEmpty()) return boards;
+        } catch (Exception e) {
+            last = e;
+        }
+        if (last != null) throw last;
+        return new ArrayList<>();
     }
 
     // ---------- Fechas ----------

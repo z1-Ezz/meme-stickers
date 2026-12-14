@@ -99,6 +99,36 @@ public class GifImporter {
         return convertAndStore(url, data, kind);
     }
 
+    /**
+     * Importa un GIF/vídeo ya leído en memoria (carpeta local SAF).
+     * Deduplica por la clave de origen; llamar fuera del hilo UI.
+     */
+    public Result importFromBytes(String sourceKey, byte[] data, int kindHint,
+                                  Progress progress) throws ImportException {
+        GifIndex.Item existing = library.findBySource(sourceKey);
+        if (existing != null) {
+            Result result = new Result();
+            result.item = existing;
+            result.alreadyExisted = true;
+            return result;
+        }
+        if (data == null || data.length == 0) {
+            throw new ImportException("Ese archivo local está vacío o ya no existe.");
+        }
+        if (data.length > MAX_DOWNLOAD_BYTES) {
+            throw new ImportException(
+                    "Ese archivo es demasiado grande para convertirlo (más de 40 MB).");
+        }
+        int kind = LinkParser.sniffKind(data);
+        if (kind == LinkParser.KIND_UNKNOWN) kind = kindHint;
+        if (kind != LinkParser.KIND_GIF && kind != LinkParser.KIND_VIDEO) {
+            throw new ImportException(
+                    "Ese archivo local no es un GIF ni un vídeo que pueda convertir.");
+        }
+        if (progress != null) progress.onProgress("Convirtiendo a sticker animado…");
+        return convertAndStore(sourceKey, data, kind);
+    }
+
     // ---------- Resolución de Twitter/X (sin cuenta ni claves) ----------
 
     private String resolveX(String statusId) throws ImportException {

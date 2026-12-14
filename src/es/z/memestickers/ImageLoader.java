@@ -1,6 +1,7 @@
 package es.z.memestickers;
 
 import android.content.Context;
+import android.net.Uri;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.os.Handler;
@@ -57,6 +58,60 @@ public class ImageLoader {
                 });
             }
         });
+    }
+
+    /** Miniatura de una imagen local (URI SAF) con caché en memoria. */
+    public void loadUri(final Context ctx, final String uriString, final ImageView view) {
+        if (uriString == null || uriString.isEmpty()) return;
+        final String key = "local:" + uriString;
+        view.setTag(key);
+        Bitmap cached = mem.get(key);
+        if (cached != null) {
+            view.setImageBitmap(cached);
+            return;
+        }
+        view.setImageBitmap(null);
+        pool.execute(new Runnable() {
+            @Override public void run() {
+                final Bitmap bmp = decodeUri(ctx, uriString, 512);
+                if (bmp == null) return;
+                mem.put(key, bmp);
+                main.post(new Runnable() {
+                    @Override public void run() {
+                        if (key.equals(view.getTag())) view.setImageBitmap(bmp);
+                    }
+                });
+            }
+        });
+    }
+
+    /** Decodifica una imagen local con muestreo; null si ya no existe. */
+    public static Bitmap decodeUri(Context ctx, String uriString, int maxSize) {
+        InputStream in = null;
+        try {
+            Uri uri = Uri.parse(uriString);
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            in = ctx.getContentResolver().openInputStream(uri);
+            if (in == null) return null;
+            BitmapFactory.decodeStream(in, null, bounds);
+            in.close();
+            int sample = 1;
+            while (bounds.outWidth / (sample * 2) >= maxSize
+                    && bounds.outHeight / (sample * 2) >= maxSize) sample *= 2;
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inSampleSize = sample;
+            in = ctx.getContentResolver().openInputStream(uri);
+            if (in == null) return null;
+            Bitmap bmp = BitmapFactory.decodeStream(in, null, opts);
+            in.close();
+            return bmp;
+        } catch (Exception e) {
+            if (in != null) {
+                try { in.close(); } catch (Exception ignored) { }
+            }
+            return null;
+        }
     }
 
     /** Descarga (o lee de caché de disco) y decodifica con muestreo. */

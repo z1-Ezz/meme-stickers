@@ -8,6 +8,12 @@ public class Pin {
     public String thumbUrl = "";
     public String fullUrl = "";
     public long createdAt = 0L; // epoch ms, 0 = desconocida
+    /** URI SAF si es una imagen de carpeta local; vacío si es un pin. */
+    public String localUri = "";
+
+    public boolean isLocal() {
+        return localUri != null && !localUri.isEmpty();
+    }
 
     public String key() {
         return id != null && !id.isEmpty() ? id : fullUrl;
@@ -20,6 +26,7 @@ public class Pin {
             o.put("thumb", thumbUrl);
             o.put("full", fullUrl);
             o.put("created", createdAt);
+            o.put("local", localUri);
         } catch (Exception ignored) { }
         return o;
     }
@@ -30,6 +37,7 @@ public class Pin {
         p.thumbUrl = o.optString("thumb", "");
         p.fullUrl = o.optString("full", "");
         p.createdAt = o.optLong("created", 0L);
+        p.localUri = o.optString("local", "");
         return p;
     }
 }

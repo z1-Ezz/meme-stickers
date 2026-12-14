@@ -4,27 +4,30 @@
 
 Trabajo de **Musse** creado para **Z** · firmado por **Z**.
 
-![meme_ Stickers en un Pixel 8 Pro](docs/images/hero.svg)
+## Capturas
 
-> Las imágenes de este README son mockups fieles de la interfaz dentro de un marco tipo Pixel 8 Pro, no capturas de un móvil físico.
+> Las imágenes de este README son mockups fieles de la interfaz, no capturas de un móvil físico.
 
 <p align="center">
-  <img src="docs/images/01-seleccion.svg" width="240" alt="Selección de pines sin nombres, con filtros por día">
-  <img src="docs/images/02-cargar-mas.svg" width="240" alt="Carga de más pines del tablero con contador y progreso">
-  <img src="docs/images/03-crear-carpeta.svg" width="240" alt="Panel para crear una carpeta de stickers con nombre">
+  <img src="docs/images/01-seleccion.svg" width="240" alt="Pantalla principal blanca y pastel: pines grandes, filtros por día en una línea y botón de WhatsApp con flecha de exportación">
+  <img src="docs/images/02-cargar-mas.svg" width="240" alt="Pantalla Tus tableros: buscador, tarjetas con portada y tablero en uso marcado">
+  <img src="docs/images/03-crear-carpeta.svg" width="240" alt="Panel para crear una carpeta de stickers con nombre y añadirla a WhatsApp">
 </p>
 
 ## Qué hace
 
 Tenía un tablero de Pinterest lleno de memes de reacción y quería usarlos como stickers de WhatsApp sin descargar imágenes una a una ni pasar por apps de terceros. Esta app hace justo eso:
 
-- **Rejilla directa, sin cabecera**: abre en los filtros por día (Todo / Hoy / Ayer / Últimos 7 días) y la rejilla de pines. Sin nombres: solo la imagen, una etiquetita con la fecha y un tick rojo mate al seleccionar (máximo 30).
-- **Cargar muchos más pines cuando tú lo pidas**: fila inferior muy compacta con contador, barrita de progreso y botones `+50` y `Todo`. Pagina el tablero entero de 50 en 50, con cancelación, deduplicación y caché local: lo cargado queda guardado en el móvil y la siguiente vez solo pide lo nuevo.
-- **Globo flotante de WhatsApp** a la derecha, con el número de stickers seleccionados. Al pulsarlo sube el panel **«Crear nueva carpeta»**: pones el nombre y se crea el paquete.
+- **Interfaz blanca y pastel** (v1.2.0): cabecera «Tu tablero» con el tablero en uso, filtros por día (Todo / Hoy / Ayer / 7 días) siempre en la misma línea, cada uno en su color pastel, y rejilla de 2 columnas con pines grandes. Sin nombres: solo la imagen, una etiquetita con la fecha y un tick melocotón al seleccionar (máximo 30).
+- **Cargar muchos más pines cuando tú lo pidas**: zona inferior fija que nunca tapa la rejilla, con contador, barrita de progreso y píldoras `+50` y `Todo`. Pagina el tablero entero de 50 en 50, con cancelación, deduplicación y caché local: lo cargado queda guardado en el móvil y la siguiente vez solo pide lo nuevo.
+- **Botón de WhatsApp con flecha de exportación ↗** en su hueco fijo de la zona inferior (nada flotante tapando pines), con el contador de seleccionados al lado. Al pulsarlo sube el panel **«Crear carpeta»**: pones el nombre y se crea el paquete.
 - **Exportación directa a WhatsApp** por la vía oficial de Android (ContentProvider + intent `ENABLE_STICKER_PACK`): cada carpeta lleva de 3 a 30 stickers en WebP 512×512 transparente y menos de 100 KB, con su icono tray 96×96. WhatsApp te pide confirmar la adición, como siempre.
-- **Modo GIF** (v1.1.0): el globo de modo encima del de WhatsApp alterna entre stickers y GIF. En modo GIF pegas un enlace —un post de **Twitter/X con GIF/vídeo**, un `.gif`, un `.mp4` o un `.webm`— o compartes el enlace a la app desde X, y se convierte en el móvil a sticker animado y queda guardado en tu biblioteca GIF local. La rejilla los muestra animados, con su duración, y se seleccionan igual que los stickers. Pulsación larga para borrar un GIF de la biblioteca.
+- **Modo GIF** (v1.1.0): el botón ▶ GIF de la zona inferior alterna entre stickers y GIF. En modo GIF pegas un enlace —un post de **Twitter/X con GIF/vídeo**, un `.gif`, un `.mp4` o un `.webm`— o compartes el enlace a la app desde X, y se convierte en el móvil a sticker animado y queda guardado en tu biblioteca GIF local. La rejilla los muestra animados, con su duración, y se seleccionan igual que los stickers. Pulsación larga para borrar un GIF de la biblioteca.
 - **Carpetas animadas**: WhatsApp no mezcla estáticos y animados, así que las carpetas de GIF van separadas (WebP animado 512×512, máx. 500 KB y 10 s por sticker, tray estático). La conversión usa una escalera adaptativa de fps/calidad/tamaño hasta cumplir el límite, sin librerías nativas: cada frame se codifica como WebP estático con Android y un muxer propio en Java (`WebpMuxer.java`) los envuelve como WebP animado. El decodificador GIF también es propio (`GifDecoder.java`).
 - **Arranque rápido**: los 25 pines más recientes llegan por el RSS público del tablero. Si Pinterest corta la paginación sin sesión, la app ofrece conectar tu cuenta de Pinterest una vez dentro de la propia app (WebView; solo quedan las cookies de sesión en tu móvil, sin guardar credenciales).
+- **Barra lateral, conectar y tus tableros** (v1.2.0): botón **+** arriba a la izquierda con las opciones limpias. La primera muestra tu tablero en uso (📌) y abre **«Tus tableros»**: tarjetas con portada, buscador y el actual marcado con ✓; tocas otro y se sincroniza al momento, con caché propia por tablero. La segunda, **🔐 Pinterest** (✓ verde con sesión), lleva a **«Conectar Pinterest»** si no has entrado —un botón grande, y al iniciar sesión saltas directo a tus tableros— o a «Tus tableros» si ya estás dentro, donde también cierras sesión. Sin sesión puedes usar un tablero público pegando su enlace. **Tirar hacia abajo** en la rejilla recarga desde el tablero seleccionado, y si la sesión caduca o Pinterest corta, la app te lleva a conectar sin perder lo cargado.
+- **Carpetas locales** (v1.2.0): eliges una carpeta del dispositivo con el selector del sistema (SAF, permiso solo sobre esa carpeta, sin permisos peligrosos). Sus imágenes entran en la rejilla como stickers con distintivo «local» y sus GIF/vídeos cortos se importan al modo GIF.
+- **Ayuda dentro de la app** (v1.2.0): explica cada elemento, el aviso de Pinterest (anti-bot, sesiones en otros dispositivos, API v5) y el apartado legal/manifiesto.
 
 ## Instalar
 
@@ -63,20 +66,20 @@ Aviso: cambiar el **paquete** (`package="es.z.memestickers"` en `AndroidManifest
 
 El icono es un adaptive icon vectorial:
 
-- **Dibujo**: `res/drawable/ic_launcher_foreground.xml` — vector de 108×108 dp (globo verde `#25d366`, teléfono blanco y acento rojo mate `#a63d3d`). Sustitúyelo por tu propio vector con el mismo nombre de archivo y no hay que tocar nada más.
-- **Adaptive icon**: `res/mipmap-anydpi-v26/ic_launcher.xml` e `ic_launcher_round.xml` combinan fondo y primer plano. El fondo es `@color/bg`, definido en `res/values/styles.xml` (`#141114`); cambia ese color o apunta `<background>` a otro drawable.
+- **Dibujo**: `res/drawable/ic_launcher_foreground.xml` — vector de 108×108 dp (pila de stickers pastel menta/azul con la Z y play melocotón). Sustitúyelo por tu propio vector con el mismo nombre de archivo y no hay que tocar nada más.
+- **Adaptive icon**: `res/mipmap-anydpi-v26/ic_launcher.xml` e `ic_launcher_round.xml` combinan fondo y primer plano. El fondo es `@color/bg`, definido en `res/values/styles.xml` (`#ffffff`); cambia ese color o apunta `<background>` a otro drawable.
 - **¿Prefieres PNG?** Borra la carpeta `res/mipmap-anydpi-v26/` y deja `ic_launcher.png` e `ic_launcher_round.png` en `res/mipmap-mdpi/`, `res/mipmap-hdpi/`, `res/mipmap-xhdpi/`, `res/mipmap-xxhdpi/` y `res/mipmap-xxxhdpi/` (48, 72, 96, 144 y 192 px). El manifest ya apunta a `@mipmap/ic_launcher` y `@mipmap/ic_launcher_round`.
 
 ### c) Tablero de Pinterest
 
-Un solo sitio: `src/es/z/memestickers/Config.java`.
+Desde la v1.2.0 el tablero se elige **dentro de la app** (botón + → tu tablero en uso → «Tus tableros», con tu sesión; o pegando el enlace de un tablero, también público sin sesión) y queda guardado en el móvil. `src/es/z/memestickers/Config.java` solo da el tablero **por defecto** para el primer arranque:
 
 ```java
 public static final String PINTEREST_USERNAME = "zz0ne";  // usuario dueño del tablero, sin la arroba
 public static final String BOARD_SLUG = "meme_";          // tramo del tablero en la URL
 ```
 
-De esas dos constantes se derivan solas todas las URLs que usa la app:
+De esas dos constantes se deriva el tablero por defecto; las URLs del tablero elegido se generan igual:
 
 - Página del tablero: `https://www.pinterest.com/<usuario>/<tablero>/`
 - RSS de recientes: `https://www.pinterest.com/<usuario>/<tablero>.rss`
@@ -87,7 +90,7 @@ Requisitos: el tablero debe ser **público**. Los 25 recientes llegan sin sesió
 
 ### d) Colores, paquete y autoridad de WhatsApp
 
-- **Colores de la interfaz**: constantes `COL_*` al principio de `src/es/z/memestickers/MainActivity.java` (fondo, superficie, borde, texto, rojo mate, verdes de WhatsApp). El fondo y el acento del tema también están en `res/values/styles.xml` (`bg` y `accent`); cambia ambos sitios si quieres coherencia total.
+- **Colores de la interfaz**: constantes `COL_*` al principio de `src/es/z/memestickers/MainActivity.java` (fondo blanco y pasteles azul, melocotón, lavanda y menta). El fondo y el acento del tema también están en `res/values/styles.xml` (`bg` y `accent`); cambia ambos sitios si quieres coherencia total.
 - **Paquete y autoridad**: `package` en `AndroidManifest.xml`, `android:authorities="es.z.memestickers.stickercontentprovider"` en el `<provider>` del manifest y la misma cadena en `src/es/z/memestickers/StickerContentProvider.java`. Si cambias el paquete, toca las tres cosas y renombra la carpeta de fuentes en consecuencia.
 
 ## Estado de Pinterest y sus APIs (diciembre de 2026)
@@ -118,11 +121,16 @@ Fuentes: [comunidad oficial de Pinterest sobre `PINNER_DATA_ACCESS_DENIED`](http
 AndroidManifest.xml        paquete, label, icono, provider de WhatsApp
 build.sh                   compilación sin Gradle
 src/es/z/memestickers/
-  Config.java              ← personalización: tablero, firma, nombre por defecto
-  MainActivity.java        interfaz (rejilla, filtros, globos, panel, modo GIF)
-  PinterestClient.java     RSS + paginación del tablero
-  PinStore.java            caché local de pines
-  ImageLoader.java         miniaturas con caché
+  Config.java              ← tablero por defecto y firma (el tablero se elige en la app)
+  MainActivity.java        interfaz (rejilla, barra lateral +, ayuda, modo GIF)
+  PinterestClient.java     RSS, paginación y lista de tableros
+  BoardRef.java            referencia a un tablero (rutas, caché por tablero)
+  BoardListParser.java     parseo defensivo de la lista de tableros
+  PinStore.java            caché y paginación por tablero
+  PinMerge.java            fusión/deduplicación de pines (refresco)
+  LocalFolderStore.java    carpetas locales SAF (escaneo y permisos)
+  LocalFiles.java          clasificación de archivos locales
+  ImageLoader.java         miniaturas con caché (red y URI local)
   PackStore.java           creación de paquetes WebP (estáticos y animados)
   LinkParser.java          parseo de enlaces X/directos y variantes de vídeo
   GifImporter.java         resolución X, descarga y conversión a sticker animado
@@ -131,9 +139,18 @@ src/es/z/memestickers/
   GifLibrary.java          biblioteca GIF local (files/gifs/)
   GifIndex.java            índice JSON de la biblioteca
   StickerContentProvider.java  puente oficial con WhatsApp
-res/                       icono vectorial y tema oscuro
+tests/PureTests.java       tests JVM de la lógica pura (sin compilar la APK)
+res/                       icono vectorial pastel y tema claro
 docs/                      imágenes y texto de publicación
 ```
+
+## Legal y manifiesto
+
+Z_stickers es una app de libre distribución y sin ánimo de lucro. Apoya el código libre y abierto —licencia MIT, código en GitHub para usar, estudiar, modificar y compartir— y el uso de la inteligencia artificial para democratizar la programación: que cualquier persona pueda crear sus propias herramientas sin ser programadora profesional.
+
+Esta app es y siempre será gratis, sin anuncios ni pagos. Las imágenes de los pines pertenecen a sus autores y son para uso personal, no comercial. Sin garantías: úsala bajo tu responsabilidad.
+
+— Z
 
 ## Licencia
 

@@ -3,10 +3,9 @@ package es.z.memestickers;
 /**
  * Personalización de la app en un solo sitio.
  *
- * Para apuntar la app a otro tablero o cambiar la firma de los paquetes
- * basta con tocar las constantes de esta clase: el resto del código las
- * lee de aquí y las URLs se derivan solas. La identidad pública es
- * siempre «Z».
+ * Desde la v1.2.0 el tablero se elige dentro de la app (barra lateral
+ * del botón +); estas constantes solo dan el tablero por defecto y la
+ * firma de los paquetes. La identidad pública es siempre «Z».
  */
 public final class Config {
 
