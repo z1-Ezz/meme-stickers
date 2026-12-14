@@ -1,21 +1,52 @@
-MIT License
+Licencia No Comercial de Zticky
 
 Copyright (c) 2026 Z
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+Esta licencia se aplica a Zticky (antes Z_stickers), a su código fuente
+y a la aplicación, desde la versión 1.5.3 en adelante, y a cualquier
+uso no cubierto por una concesión anterior.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+Nota histórica: las copias de versiones anteriores publicadas bajo la
+licencia MIT conservan los derechos ya concedidos en esas copias. Esta
+licencia no revoca esos derechos ya concedidos; rige las versiones y
+el código desde la 1.5.3 en adelante.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+1. Uso permitido sin ánimo de lucro
+
+Se concede permiso, sin coste, para usar, estudiar, modificar y
+compartir Zticky y su código fuente con fines personales y no
+comerciales, siempre que:
+
+  a) se mantenga la atribución a Z y este aviso de licencia;
+  b) las copias y obras derivadas se distribuyan bajo esta misma
+     licencia no comercial; y
+  c) no se impongan condiciones adicionales que contradigan esta
+     licencia.
+
+2. No autorización de monetización
+
+Desde su primera versión, Zticky no está autorizada para monetizarse.
+No puede usarse con ánimo de lucro: queda prohibida la venta, la
+publicidad, los pagos, las suscripciones, las compras dentro de la
+app y cualquier explotación comercial de la aplicación, de su código
+o de versiones derivadas.
+
+Cualquier intento de monetización o uso comercial requiere la
+autorización previa y expresa de Z. Sin esa autorización, no está
+permitido.
+
+3. Imágenes de terceros
+
+Las imágenes de los pines y demás contenidos de terceros pertenecen a
+sus autores y solo pueden usarse para uso personal y no comercial,
+conforme a los derechos de cada autor. Esta licencia no concede
+ningún derecho sobre esas imágenes.
+
+4. Sin garantías
+
+Zticky se ofrece «tal cual», sin garantías de ningún tipo, expresas o
+implícitas. En ningún caso Z será responsable de reclamaciones, daños
+u otras responsabilidades derivadas del uso de la aplicación o de su
+código.
+
+— Z

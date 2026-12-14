@@ -24,7 +24,7 @@ Cómo funciona:
 - Un control compacto abajo te deja cargar 50 pines más o el tablero entero cuando tú lo pidas, con contador, progreso y cancelación. Lo cargado se guarda en el móvil.
 - Un globo flotante de WhatsApp a la derecha abre el panel para crear una carpeta con nombre (de 3 a 30 stickers) y la añade a WhatsApp por la vía oficial, sin apps intermediarias.
 
-Es código abierto (MIT) y está pensado para que lo adaptes a tu tablero: el usuario y el tablero de Pinterest se cambian en un solo archivo (`Config.java`), el nombre de la app en el manifest y el icono es un vector que puedes sustituir por el tuyo. Todo desglosado en el README.
+Es código abierto no comercial (sin ánimo de lucro ni monetización sin autorización de Z) y está pensado para que lo adaptes a tu tablero: el usuario y el tablero de Pinterest se cambian en un solo archivo (`Config.java`), el nombre de la app en el manifest y el icono es un vector que puedes sustituir por el tuyo. Todo desglosado en el README.
 
 Repo: https://github.com/z1-Ezz/meme-stickers
 
@@ -48,7 +48,7 @@ I had a Pinterest board with 900+ reaction memes and no decent way to use them o
 
 It opens straight into your board's pin grid (no headers, no names, just images with tiny date labels), filters by day, loads 50 more pins or the whole board on demand with local caching, and a floating WhatsApp button creates a named sticker pack (3–30 stickers) and adds it to WhatsApp through the official Android integration. No middleman apps.
 
-Open source (MIT) and easy to adapt to your own board: Pinterest username/board live in one `Config.java`, the app name in the manifest, and the icon is a replaceable vector. Full breakdown in the README.
+Open source, non-commercial (no monetisation without Z’s express authorisation), and easy to adapt to your own board: Pinterest username/board live in one `Config.java`, the app name in the manifest, and the icon is a replaceable vector. Full breakdown in the README.
 
 Repo: https://github.com/z1-Ezz/meme-stickers
 

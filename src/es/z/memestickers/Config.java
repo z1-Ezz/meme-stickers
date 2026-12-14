@@ -46,17 +46,28 @@ public final class Config {
     public static final String EXAMPLE_URL =
             PINTEREST_BASE_URL + EXAMPLE_USERNAME + "/" + EXAMPLE_SLUG + "/";
 
-    /** Repositorio público (código libre, firmado Z). */
+    /** Repositorio público (código abierto no comercial, firmado Z). */
     public static final String GITHUB_URL =
             "https://github.com/z1-Ezz/meme-stickers";
 
     /** Descargas públicas de la app en GitHub Releases. */
     public static final String GITHUB_RELEASES_URL = GITHUB_URL + "/releases";
 
-    /** Texto para compartir Zticky: breve, gratis y código libre, sin datos personales. */
+    /** Versión instalada (debe coincidir con versionName del manifest). */
+    public static final String VERSION_NAME = "1.5.3";
+
+    /**
+     * Última release pública en GitHub (API sin cuenta). La app la
+     * comprueba de vez en cuando para avisar si hay actualización;
+     * no usa Google Play y nada se instala solo.
+     */
+    public static final String GITHUB_LATEST_RELEASE_API =
+            "https://api.github.com/repos/z1-Ezz/meme-stickers/releases/latest";
+
+    /** Texto para compartir Zticky: breve, gratis y no comercial, sin datos personales. */
     public static String shareText() {
         return "Zticky: convierte un tablero de Pinterest en carpetas de "
-                + "stickers de WhatsApp. Gratis y de código libre, creado por Z.\n"
+                + "stickers de WhatsApp. Gratis y sin ánimo de lucro, creado por Z.\n"
                 + "Descárgala aquí: " + GITHUB_RELEASES_URL + "\n"
                 + "Código: " + GITHUB_URL;
     }

@@ -11,6 +11,7 @@ import es.z.memestickers.LoginUrlGuard;
 import es.z.memestickers.LogoCrop;
 import es.z.memestickers.Pin;
 import es.z.memestickers.PinMerge;
+import es.z.memestickers.UpdateCheck;
 import es.z.memestickers.VisualHash;
 
 import java.util.ArrayList;
@@ -66,9 +67,9 @@ public class PureTests {
         check(!ejemplo.sameBoard(meme), "ejemplo no es el tablero elegido");
         check(Config.shareText().contains(Config.GITHUB_RELEASES_URL),
                 "compartir incluye enlace de descarga");
-        check(Config.shareText().contains("código libre")
+        check(Config.shareText().contains("sin ánimo de lucro")
                 && Config.shareText().contains("creado por Z"),
-                "compartir firmado Z gratis codigo libre");
+                "compartir firmado Z gratis no comercial");
         check(!Config.shareText().contains("zz0ne"),
                 "compartir sin datos personales");
 
@@ -448,6 +449,42 @@ public class PureTests {
                 "logo sticker transparente caja ajustada");
         int[] cropBad = LogoCrop.squareCrop(null, 10, 8);
         check(cropBad[2] == 8, "logo recorte nulo seguro");
+
+
+        // UpdateCheck: versiones y release de GitHub
+        check(UpdateCheck.parseVersion("v1.5.3") != null, "parse v1.5.3");
+        check(UpdateCheck.parseVersion("1.5.3") != null, "parse 1.5.3");
+        check(UpdateCheck.parseVersion("v1.5") == null, "parse incompleta");
+        check(UpdateCheck.parseVersion("basura") == null, "parse basura");
+        check(UpdateCheck.compare("v1.5.4", "1.5.3") > 0, "1.5.4 > 1.5.3");
+        check(UpdateCheck.compare("v1.6.0", "1.5.9") > 0, "1.6.0 > 1.5.9");
+        check(UpdateCheck.compare("v2.0.0", "1.9.9") > 0, "2.0.0 > 1.9.9");
+        check(UpdateCheck.compare("v1.5.3", "1.5.3") == 0, "iguales");
+        check(UpdateCheck.compare("v1.5.2", "1.5.3") < 0, "1.5.2 < 1.5.3");
+        check(UpdateCheck.isNewer("1.5.3", "v1.5.4"), "isNewer sí");
+        check(!UpdateCheck.isNewer("1.5.3", "v1.5.3"), "isNewer igual no");
+        check(!UpdateCheck.isNewer("1.5.3", "v1.5.2"), "isNewer vieja no");
+        String relJson = "{\"tag_name\":\"v1.5.4\","
+                + "\"html_url\":\"https://github.com/z1-Ezz/meme-stickers/releases/tag/v1.5.4\","
+                + "\"assets\":[{\"name\":\"zticky-v1.5.4.apk\","
+                + "\"browser_download_url\":\"https://github.com/z1-Ezz/meme-stickers/releases/download/v1.5.4/zticky-v1.5.4.apk\"}]}";
+        UpdateCheck.Release rel = UpdateCheck.parseRelease(relJson);
+        check(rel != null && rel.tag.equals("v1.5.4"), "release tag");
+        check(rel.version.equals("1.5.4"), "release versión");
+        check(rel.apkUrl.endsWith("zticky-v1.5.4.apk"), "release apk");
+        check(UpdateCheck.downloadUrl(rel, "fb").equals(rel.apkUrl),
+                "download apk directo");
+        String noApk = "{\"tag_name\":\"v1.5.4\","
+                + "\"html_url\":\"https://example.com/r\",\"assets\":[]}";
+        UpdateCheck.Release rel2 = UpdateCheck.parseRelease(noApk);
+        check(rel2 != null && rel2.apkUrl.isEmpty(), "release sin apk");
+        check(UpdateCheck.downloadUrl(rel2, "fb")
+                .equals("https://example.com/r"), "download página");
+        check(UpdateCheck.parseRelease("{}") == null, "release vacía");
+        check(UpdateCheck.parseRelease(null) == null, "release null");
+        check(Config.VERSION_NAME.equals("1.5.3"), "versión config");
+        check(Config.GITHUB_LATEST_RELEASE_API.contains("releases/latest"),
+                "api latest");
 
         System.out.println("OK " + checks + " checks");
     }

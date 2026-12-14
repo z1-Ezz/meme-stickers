@@ -31,7 +31,8 @@ Tenía un tablero de Pinterest lleno de memes de reacción y quería usarlos com
 - **Exportados en gris** (v1.3.1): los stickers y GIF que ya has metido en una carpeta de WhatsApp salen en gris sombreado con la insignia «Exportado», para saber cuáles has usado; se pueden volver a seleccionar. El registro se guarda aparte de la caché y borrar la caché no lo borra. El botón de WhatsApp es un círculo menta pastel con el globo centrado y flecha de exportación ↗.
 - **Reconstrucción de exportados anteriores** (v1.3.2): lo exportado antes de la v1.3.1 no quedó registrado con su pin de origen, así que la app lo reconstruye por huella visual perceptual (dHash + pHash + aspecto + color por cuadrantes, umbral conservador): en segundo plano compara las carpetas ya creadas que guarda en el móvil con los pines cargados/cacheados, las imágenes locales y los GIF de la biblioteca, y marca en gris las coincidencias. Es progresivo —al abrir, al cargar +50/Todo, al refrescar o cambiar de tablero reintenta con lo nuevo— e idempotente, con las huellas cacheadas y límites de descarga por pasada. Si un sticker ya no está en el tablero o la coincidencia no es clara, queda sin marcar antes que marcar de más.
 - **Caché de pines** (v1.3.0): en la barra lateral, **Borrar caché** muestra cuánto ocupan los pines guardados y las imágenes en el móvil. Puedes borrarla ahora o programar el borrado automático cada 7/30/90 días o al llegar a 100 MB/500 MB/1 GB/2 GB. Solo se borra esa caché: el tablero, la sesión, las carpetas locales, la biblioteca GIF y el historial de exportados no se tocan.
-- **Ayuda dentro de la app** (v1.5.2): infografía/tutorial pastel paso a paso de qué hace cada cosa, con aviso de Pinterest/Google (solo correo) y apartado legal/manifiesto gratis.
+- **Actualización desde GitHub** (v1.5.3): la app comprueba de vez en cuando (como mucho una vez al día, en silencio si no hay red) la última versión publicada en GitHub Releases y, si hay una nueva, muestra un aviso con tu versión y la nueva para descargar e instalar encima sin perder datos. En la barra lateral, la píldora **↻ Actualización** lo comprueba al momento. Nada se instala solo y no pasa por Google Play. La barra lateral va agrupada (tu contenido / app / extras) con parejas en una línea.
+- **Ayuda dentro de la app** (v1.5.2): infografía/tutorial pastel paso a paso de qué hace cada cosa, con aviso de Pinterest/Google (solo correo) y apartado legal: desde la v1.5.3, licencia no comercial y no autorización de monetización sin permiso expreso de Z.
 
 ## Instalar
 
@@ -152,7 +153,9 @@ docs/                      imágenes y texto de publicación
 
 ## Legal y manifiesto
 
-Zticky (antes Z_stickers) es una app de libre distribución y sin ánimo de lucro. Apoya el código libre y abierto —licencia MIT, código en GitHub para usar, estudiar, modificar y compartir— y el uso de la inteligencia artificial para democratizar la programación: que cualquier persona pueda crear sus propias herramientas sin ser programadora profesional.
+Zticky (antes Z_stickers) es una app de libre distribución y sin ánimo de lucro. Apoya el código abierto —código en GitHub para usar, estudiar, modificar y compartir sin ánimo de lucro— y el uso de la inteligencia artificial para democratizar la programación: que cualquier persona pueda crear sus propias herramientas sin ser programadora profesional.
+
+**No autorización de monetización.** Desde su primera versión, Zticky no está autorizada para monetizarse. No puede usarse con ánimo de lucro —venta, anuncios, pagos, suscripciones ni explotación comercial de la app o de versiones derivadas— y cualquier intento de monetización requiere la autorización previa y expresa de Z. Sin esa autorización, no está permitido.
 
 Esta app es y siempre será gratis, sin anuncios ni pagos. Las imágenes de los pines pertenecen a sus autores y son para uso personal, no comercial. Sin garantías: úsala bajo tu responsabilidad.
 
@@ -160,6 +163,8 @@ Esta app es y siempre será gratis, sin anuncios ni pagos. Las imágenes de los 
 
 ## Licencia
 
-MIT. Úsala, cámbiala y hazla tuya.
+Desde la v1.5.3, **licencia no comercial** (texto completo en [`LICENSE`](LICENSE)): úsala, estúdiala, cámbiala y compártela sin ánimo de lucro, con atribución a Z y bajo la misma licencia. Prohibida la monetización y cualquier uso comercial sin autorización previa y expresa de Z.
+
+Nota histórica: las copias de versiones anteriores publicadas bajo la licencia MIT conservan los derechos ya concedidos en esas copias; la licencia no comercial rige las versiones y el código desde la v1.5.3 en adelante y cualquier uso no cubierto por una concesión anterior.
 
 — Z

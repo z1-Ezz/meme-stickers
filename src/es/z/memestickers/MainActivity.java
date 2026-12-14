@@ -66,7 +66,12 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.io.File;
 import java.io.InputStream;
 import java.text.SimpleDateFormat;
@@ -112,7 +117,7 @@ public class MainActivity extends Activity {
     private static final int COL_MINT_TEXT2 = 0xFF1F7A44;
     private static final int COL_PINK = 0xFFFFD6DD;
     private static final int COL_PINK_TEXT = 0xFF8A2F42;
-    private static final int VERSION_CODE = 16;
+    private static final int VERSION_CODE = 17;
     private static final String REPORT_URL =
             "https://github.com/z1-Ezz/meme-stickers/issues/new";
 
@@ -187,6 +192,9 @@ public class MainActivity extends Activity {
     private LinearLayout drawerPanel;
     private FrameLayout helpOverlay;
     private volatile boolean refreshing = false;
+    /** Última release conocida en GitHub (null si ninguna comprobada). */
+    private UpdateCheck.Release knownRelease;
+    private volatile boolean checkingUpdate = false;
     private float pullDownX, pullDownY;
     private boolean pullArmed = false, pulling = false;
 
@@ -222,6 +230,8 @@ public class MainActivity extends Activity {
         // Borrado automático de caché si toca (periodo o tamaño).
         maybeAutoClearCache();
         boolean firstRun = maybeShowWelcomeOrNews(shared);
+        loadKnownRelease();
+        maybeCheckUpdateOnOpen(shared || firstRun);
         if (!store.hasBoard()) {
             if (!shared && !firstRun) showWelcome();
         } else if (pins.isEmpty()) {
@@ -1472,6 +1482,15 @@ public class MainActivity extends Activity {
         layout.addView(dialogTitle("Novedades"));
         layout.addView(dialogBody("Esto ha cambiado en esta versión:"));
         String[] items = {
+            "Actualización desde GitHub: la app comprueba de vez en "
+                    + "cuando si hay versión nueva y te avisa; en la "
+                    + "barra lateral, «↻ Actualización» lo comprueba "
+                    + "al momento. Nada se instala solo.",
+            "Barra lateral agrupada y más limpia: tu contenido, "
+                    + "la app y extras, con parejas en una línea.",
+            "Apartado legal nuevo: Zticky no puede monetizarse ni "
+                    + "usarse con ánimo de lucro sin autorización de Z, "
+                    + "y desde esta versión su licencia es no comercial.",
             "Vuelve el diseño blanco pastel de antes, con los botones "
                     + "redonditos, un pelín más pulido.",
             "«Tus tableros» ya no se queda sin cargar tras actualizar: "
@@ -2470,50 +2489,6 @@ public class MainActivity extends Activity {
         return false;
     }
 
-    /** Opción de la barra lateral, con tamaño y resumen automático. */
-    private View drawerCacheItem() {
-        LinearLayout item = new LinearLayout(this);
-        item.setOrientation(LinearLayout.VERTICAL);
-        item.setPadding(dp(12), dp(11), dp(12), dp(11));
-        item.setBackground(rounded(COL_PINK, 18, 0, 0));
-        TextView label = new TextView(this);
-        label.setText("🗑  Borrar caché");
-        label.setTextColor(COL_TEXT);
-        label.setTextSize(15);
-        item.addView(label);
-        final TextView sub = new TextView(this);
-        final String auto = CachePolicy.autoSummary(cachePeriodDays(), cacheLimitMb());
-        sub.setText("Calculando tamaño…"
-                + (auto.isEmpty() ? "" : " · " + auto));
-        work.execute(new Runnable() {
-            @Override public void run() {
-                final long size = cacheSizeBytes();
-                main.post(new Runnable() {
-                    @Override public void run() {
-                        sub.setText("Ocupa " + CachePolicy.formatBytes(size)
-                                + (auto.isEmpty() ? "" : " · " + auto));
-                    }
-                });
-            }
-        });
-        sub.setTextColor(COL_MUTED);
-        sub.setTextSize(11);
-        sub.setPadding(0, dp(2), 0, 0);
-        item.addView(sub);
-        item.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                closeDrawer();
-                showCacheScreen();
-            }
-        });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(8);
-        item.setLayoutParams(lp);
-        return item;
-    }
-
     /** Pantalla de caché: tamaño, barra, automático y borrar ahora. */
     private void showCacheScreen() {
         final Dialog dialog = new Dialog(this,
@@ -2796,16 +2771,57 @@ public class MainActivity extends Activity {
         return item;
     }
 
-    private View drawerDivider() {
-        View v = new View(this);
-        v.setBackgroundColor(COL_BORDER);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
-        lp.topMargin = dp(8); lp.bottomMargin = dp(8);
-        v.setLayoutParams(lp);
-        return v;
+    /** Etiqueta de grupo de la barra: TU CONTENIDO / APP / EXTRAS. */
+    private View drawerGroupLabel(String text) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextColor(COL_MUTED);
+        t.setTextSize(10);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setLetterSpacing(0.08f);
+        t.setPadding(dp(6), dp(12), dp(6), dp(6));
+        return t;
     }
 
+    /** Opción pequeña para ir en pareja en una línea. */
+    private View drawerMini(String label, int bg, int fg,
+                            View.OnClickListener listener) {
+        TextView t = new TextView(this);
+        t.setText(label);
+        t.setTextColor(fg);
+        t.setTextSize(13);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(6), dp(11), dp(6), dp(11));
+        t.setBackground(rounded(bg, 99, 0, 0));
+        t.setClickable(true);
+        t.setOnClickListener(listener);
+        return t;
+    }
+
+    /** Dos opciones pequeñas en la misma línea. */
+    private View drawerPair(View a, View b) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.addView(a, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        blp.leftMargin = dp(8);
+        row.addView(b, blp);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(8);
+        row.setLayoutParams(lp);
+        return row;
+    }
+
+    /**
+     * Barra agrupada (mockup aprobado): TU CONTENIDO / APP / EXTRAS,
+     * parejas en una línea y píldora finita de actualización, sin
+     * perder ninguna función (refrescar, caché, carpetas con Quitar).
+     */
     private void refreshDrawer() {
         if (drawerPanel == null) return;
         drawerPanel.removeAllViews();
@@ -2814,9 +2830,10 @@ public class MainActivity extends Activity {
         title.setTextColor(COL_TEXT);
         title.setTextSize(19);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setPadding(dp(4), dp(2), dp(4), dp(14));
+        title.setPadding(dp(4), dp(2), dp(4), dp(6));
         drawerPanel.addView(title);
 
+        drawerPanel.addView(drawerGroupLabel("TU CONTENIDO"));
         drawerPanel.addView(drawerItem("📌  " + (store.hasBoard()
                         ? store.getBoard().displayName() : "Tu tablero"),
                 "›", COL_MUTED, true, new View.OnClickListener() {
@@ -2826,18 +2843,20 @@ public class MainActivity extends Activity {
                         else showWelcome();
                     }
                 }));
-        drawerPanel.addView(drawerItem("🔐  Pinterest",
-                isLoggedIn() ? "✓" : null, COL_MINT_TEXT, false,
-                new View.OnClickListener() {
-                    @Override public void onClick(View v) { accountAction(); }
-                }));
-        drawerPanel.addView(drawerItem("📁  Carpeta local", false,
-                new View.OnClickListener() {
-                    @Override public void onClick(View v) {
-                        closeDrawer();
-                        pickLocalFolder();
-                    }
-                }));
+        drawerPanel.addView(drawerPair(
+                drawerMini("🔐 Pinterest" + (isLoggedIn() ? " ✓" : ""),
+                        COL_SURFACE, COL_TEXT, new View.OnClickListener() {
+                            @Override public void onClick(View v) {
+                                accountAction();
+                            }
+                        }),
+                drawerMini("📁 Carpeta local", COL_SURFACE, COL_TEXT,
+                        new View.OnClickListener() {
+                            @Override public void onClick(View v) {
+                                closeDrawer();
+                                pickLocalFolder();
+                            }
+                        })));
         for (final String treeUri : localFolderStore.folderUris()) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
@@ -2873,65 +2892,355 @@ public class MainActivity extends Activity {
             rlp.bottomMargin = dp(8);
             drawerPanel.addView(row, rlp);
         }
-        drawerPanel.addView(drawerItem("👀  Mira este ejemplo",
-                null, COL_LAV_TEXT, false, COL_LAV, COL_LAV_TEXT,
-                new View.OnClickListener() {
-                    @Override public void onClick(View v) {
-                        closeDrawer();
-                        showExample();
-                    }
-                }));
-        drawerPanel.addView(drawerItem("↻  Refrescar", false,
-                new View.OnClickListener() {
-                    @Override public void onClick(View v) {
-                        closeDrawer();
-                        refreshBoard();
-                    }
-                }));
-        drawerPanel.addView(drawerCacheItem());
-        drawerPanel.addView(drawerItem("❓  Ayuda", false,
-                new View.OnClickListener() {
-                    @Override public void onClick(View v) {
-                        closeDrawer();
-                        openHelp();
-                    }
-                }));
-        drawerPanel.addView(drawerDivider());
-        drawerPanel.addView(drawerItem("🎨  Modificar logo",
-                "›", COL_LAV_TEXT, false, COL_LAV, COL_LAV_TEXT,
-                new View.OnClickListener() {
-                    @Override public void onClick(View v) {
-                        closeDrawer();
-                        showLogoPicker();
-                    }
-                }));
+
+        drawerPanel.addView(drawerGroupLabel("APP"));
+        drawerPanel.addView(drawerPair(
+                drawerMini("👀 Ejemplo", COL_LAV, COL_LAV_TEXT,
+                        new View.OnClickListener() {
+                            @Override public void onClick(View v) {
+                                closeDrawer();
+                                showExample();
+                            }
+                        }),
+                drawerMini("❓ Ayuda", COL_SURFACE, COL_TEXT,
+                        new View.OnClickListener() {
+                            @Override public void onClick(View v) {
+                                closeDrawer();
+                                openHelp();
+                            }
+                        })));
+        drawerPanel.addView(drawerPair(
+                drawerMini("↻ Refrescar", COL_SURFACE, COL_TEXT,
+                        new View.OnClickListener() {
+                            @Override public void onClick(View v) {
+                                closeDrawer();
+                                refreshBoard();
+                            }
+                        }),
+                drawerMini("🗑 Caché", COL_PINK, COL_PINK_TEXT,
+                        new View.OnClickListener() {
+                            @Override public void onClick(View v) {
+                                closeDrawer();
+                                showCacheScreen();
+                            }
+                        })));
+        drawerPanel.addView(drawerCacheHint());
+        drawerPanel.addView(updatePill());
+
+        drawerPanel.addView(drawerGroupLabel("EXTRAS"));
+        drawerPanel.addView(drawerPair(
+                drawerMini("🎨 Logo", COL_LAV, COL_LAV_TEXT,
+                        new View.OnClickListener() {
+                            @Override public void onClick(View v) {
+                                closeDrawer();
+                                showLogoPicker();
+                            }
+                        }),
+                drawerMini("↗ Compartir", COL_MINT, COL_MINT_TEXT,
+                        new View.OnClickListener() {
+                            @Override public void onClick(View v) {
+                                closeDrawer();
+                                showShareOptions();
+                            }
+                        })));
         drawerPanel.addView(drawerItem("💬  Reportar un problema",
-                "›", COL_MUTED, false, new View.OnClickListener() {
+                "›", COL_PEACH_TEXT, false, COL_PEACH, COL_PEACH_TEXT,
+                new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         closeDrawer();
                         openReport();
                     }
                 }));
-        TextView opinion = new TextView(this);
-        opinion.setText("Dame tu opinión en GitHub");
-        opinion.setTextColor(COL_MUTED);
-        opinion.setTextSize(11);
-        opinion.setPadding(dp(10), 0, dp(10), dp(8));
-        drawerPanel.addView(opinion);
-        drawerPanel.addView(drawerItem("↗  Compartir Zticky",
-                "›", COL_MINT_TEXT, false, COL_MINT, COL_MINT_TEXT,
-                new View.OnClickListener() {
-                    @Override public void onClick(View v) {
-                        closeDrawer();
-                        showShareOptions();
+    }
+
+    /** Tamaño de caché en una línea pequeña bajo su pareja. */
+    private View drawerCacheHint() {
+        final TextView sub = new TextView(this);
+        final String auto = CachePolicy.autoSummary(
+                cachePeriodDays(), cacheLimitMb());
+        sub.setText("Caché: calculando tamaño…"
+                + (auto.isEmpty() ? "" : " · " + auto));
+        sub.setTextColor(COL_MUTED);
+        sub.setTextSize(11);
+        sub.setPadding(dp(10), 0, dp(10), dp(8));
+        work.execute(new Runnable() {
+            @Override public void run() {
+                final long size = cacheSizeBytes();
+                main.post(new Runnable() {
+                    @Override public void run() {
+                        sub.setText("Caché ocupa "
+                                + CachePolicy.formatBytes(size)
+                                + (auto.isEmpty() ? "" : " · " + auto));
                     }
-                }));
-        TextView shareHint = new TextView(this);
-        shareHint.setText("Enlace de descarga en GitHub");
-        shareHint.setTextColor(COL_MUTED);
-        shareHint.setTextSize(11);
-        shareHint.setPadding(dp(10), 0, dp(10), dp(8));
-        drawerPanel.addView(shareHint);
+                });
+            }
+        });
+        return sub;
+    }
+
+    // ---------- Actualización vía GitHub Releases ----------
+
+    private SharedPreferences estadoPrefs() {
+        return getSharedPreferences("estado", MODE_PRIVATE);
+    }
+
+    private boolean updateAvailable() {
+        return knownRelease != null && UpdateCheck.isNewer(
+                Config.VERSION_NAME, knownRelease.tag);
+    }
+
+    /** Píldora finita «↻ Actualización», con «nueva» si la hay. */
+    private View updatePill() {
+        TextView t = new TextView(this);
+        t.setText(updateAvailable()
+                ? "↻  Actualización   ·   nueva " + knownRelease.tag
+                : "↻  Actualización");
+        t.setTextColor(COL_BLUE_TEXT);
+        t.setTextSize(12);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(10), dp(7), dp(10), dp(7));
+        t.setBackground(rounded(COL_BLUE_LIGHT, 99, 0, 0));
+        t.setClickable(true);
+        t.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                closeDrawer();
+                checkUpdateManually();
+            }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(4);
+        t.setLayoutParams(lp);
+        return t;
+    }
+
+    private void loadKnownRelease() {
+        String tag = estadoPrefs().getString("update_known_tag", "");
+        if (tag == null || tag.isEmpty()) return;
+        UpdateCheck.Release r = new UpdateCheck.Release();
+        r.tag = tag;
+        r.version = tag.startsWith("v") ? tag.substring(1) : tag;
+        r.pageUrl = estadoPrefs().getString("update_known_page", "");
+        r.apkUrl = estadoPrefs().getString("update_known_apk", "");
+        knownRelease = r;
+    }
+
+    /**
+     * Comprobación al abrir: como mucho cada 24 h, silenciosa si
+     * falla o no hay red. Si hay versión nueva y no la descartó hace
+     * poco (7 días para esa misma versión), popup pastel.
+     */
+    private void maybeCheckUpdateOnOpen(boolean busy) {
+        long last = estadoPrefs().getLong("update_last_check", 0L);
+        if (System.currentTimeMillis() - last < 24L * 3600 * 1000) {
+            if (!busy && updateAvailable()) maybeShowUpdatePopup();
+            return;
+        }
+        fetchLatestRelease(new UpdateCallback() {
+            @Override public void onResult(UpdateCheck.Release r) {
+                if (r != null && updateAvailable()) maybeShowUpdatePopup();
+            }
+        });
+    }
+
+    private void maybeShowUpdatePopup() {
+        SharedPreferences prefs = estadoPrefs();
+        String dismissed = prefs.getString("update_dismissed_tag", "");
+        long dismissedAt = prefs.getLong("update_dismissed_at", 0L);
+        if (knownRelease.tag.equals(dismissed)
+                && System.currentTimeMillis() - dismissedAt
+                        < 7L * 24 * 3600 * 1000) return;
+        showUpdatePopup();
+    }
+
+    /** Comprobación manual desde la barra, con feedback siempre. */
+    private void checkUpdateManually() {
+        if (checkingUpdate) {
+            toast("Buscando actualización…");
+            return;
+        }
+        toast("Buscando actualización en GitHub…");
+        fetchLatestRelease(new UpdateCallback() {
+            @Override public void onResult(UpdateCheck.Release r) {
+                if (r == null) {
+                    toast("No se pudo comprobar: revisa tu conexión "
+                            + "e inténtalo otra vez.");
+                } else if (updateAvailable()) {
+                    showUpdatePopup();
+                } else {
+                    toast("Estás al día: Zticky v" + Config.VERSION_NAME
+                            + " es la última versión.");
+                }
+            }
+        });
+    }
+
+    private interface UpdateCallback {
+        void onResult(UpdateCheck.Release release);
+    }
+
+    /** GET público a releases/latest; null si falla (sin ruido). */
+    private void fetchLatestRelease(final UpdateCallback cb) {
+        if (checkingUpdate) return;
+        checkingUpdate = true;
+        net.execute(new Runnable() {
+            @Override public void run() {
+                UpdateCheck.Release result = null;
+                HttpURLConnection conn = null;
+                try {
+                    conn = (HttpURLConnection) new URL(
+                            Config.GITHUB_LATEST_RELEASE_API).openConnection();
+                    conn.setConnectTimeout(8000);
+                    conn.setReadTimeout(8000);
+                    conn.setRequestProperty("Accept",
+                            "application/vnd.github+json");
+                    conn.setRequestProperty("User-Agent",
+                            "Zticky/" + Config.VERSION_NAME);
+                    if (conn.getResponseCode() == 200) {
+                        StringBuilder sb = new StringBuilder();
+                        BufferedReader br = new BufferedReader(
+                                new InputStreamReader(conn.getInputStream(),
+                                        StandardCharsets.UTF_8));
+                        String line;
+                        while ((line = br.readLine()) != null) sb.append(line);
+                        br.close();
+                        result = UpdateCheck.parseRelease(sb.toString());
+                    }
+                } catch (Exception ignored) {
+                    result = null;
+                } finally {
+                    if (conn != null) conn.disconnect();
+                }
+                final UpdateCheck.Release r = result;
+                main.post(new Runnable() {
+                    @Override public void run() {
+                        checkingUpdate = false;
+                        if (r != null) {
+                            knownRelease = r;
+                            estadoPrefs().edit()
+                                    .putLong("update_last_check",
+                                            System.currentTimeMillis())
+                                    .putString("update_known_tag", r.tag)
+                                    .putString("update_known_page", r.pageUrl)
+                                    .putString("update_known_apk", r.apkUrl)
+                                    .apply();
+                        }
+                        if (!isFinishing()) cb.onResult(r);
+                    }
+                });
+            }
+        });
+    }
+
+    /** Popup pastel «Actualización disponible» (mockup aprobado). */
+    private void showUpdatePopup() {
+        if (isFinishing() || knownRelease == null) return;
+        final UpdateCheck.Release r = knownRelease;
+        final Dialog dialog = new Dialog(this,
+                android.R.style.Theme_Material_NoActionBar);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(COL_BG);
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(dp(24), dp(28), dp(24), dp(24));
+        scroll.addView(layout);
+        TextView icon = new TextView(this);
+        icon.setText("↻");
+        icon.setTextColor(COL_BLUE_TEXT);
+        icon.setTextSize(26);
+        icon.setTypeface(Typeface.DEFAULT_BOLD);
+        icon.setGravity(Gravity.CENTER);
+        icon.setBackground(rounded(COL_BLUE_LIGHT, 99, 0, 0));
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                dp(62), dp(62));
+        ilp.gravity = Gravity.CENTER_HORIZONTAL;
+        ilp.bottomMargin = dp(14);
+        layout.addView(icon, ilp);
+        TextView title = dialogTitle("Actualización disponible");
+        title.setGravity(Gravity.CENTER);
+        layout.addView(title);
+        TextView body = dialogBody("Hay una versión nueva de Zticky en "
+                + "GitHub. Puedes descargarla e instalarla encima, "
+                + "sin perder tus datos.");
+        body.setGravity(Gravity.CENTER);
+        layout.addView(body);
+        LinearLayout versions = new LinearLayout(this);
+        versions.setOrientation(LinearLayout.HORIZONTAL);
+        versions.addView(versionBox("Tu versión", "v" + Config.VERSION_NAME),
+                new LinearLayout.LayoutParams(0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        vlp.leftMargin = dp(8);
+        versions.addView(versionBox("Nueva", r.tag), vlp);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowLp.bottomMargin = dp(14);
+        layout.addView(versions, rowLp);
+        Button download = dialogButton("Descargar de GitHub",
+                COL_BLUE, COL_BLUE_TEXT);
+        download.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                dialog.dismiss();
+                openUrl(UpdateCheck.downloadUrl(r,
+                        Config.GITHUB_RELEASES_URL));
+            }
+        });
+        layout.addView(download);
+        Button later = dialogButton("Ahora no", COL_SURFACE2, COL_TEXT);
+        later.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                estadoPrefs().edit()
+                        .putString("update_dismissed_tag", r.tag)
+                        .putLong("update_dismissed_at",
+                                System.currentTimeMillis())
+                        .apply();
+                dialog.dismiss();
+            }
+        });
+        layout.addView(later);
+        TextView note = new TextView(this);
+        note.setText("La app comprueba GitHub de vez en cuando. "
+                + "Nada se instala solo: tú decides.");
+        note.setTextColor(COL_MUTED);
+        note.setTextSize(11);
+        note.setGravity(Gravity.CENTER);
+        layout.addView(note);
+        dialog.setContentView(scroll);
+        dialog.show();
+    }
+
+    private View versionBox(String label, String value) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setPadding(dp(10), dp(10), dp(10), dp(10));
+        box.setBackground(rounded(COL_SURFACE, 16, COL_BORDER, 1));
+        TextView l = new TextView(this);
+        l.setText(label);
+        l.setTextColor(COL_MUTED);
+        l.setTextSize(11);
+        l.setGravity(Gravity.CENTER);
+        box.addView(l);
+        TextView v = new TextView(this);
+        v.setText(value);
+        v.setTextColor(COL_TEXT);
+        v.setTextSize(15);
+        v.setTypeface(Typeface.DEFAULT_BOLD);
+        v.setGravity(Gravity.CENTER);
+        box.addView(v);
+        return box;
+    }
+
+    private void openUrl(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (ActivityNotFoundException e) {
+            toast("No se pudo abrir el enlace.");
+        }
     }
 
     // ---------- Modificar logo (acceso directo fijado) ----------
@@ -3641,7 +3950,14 @@ public class MainActivity extends Activity {
                         "En ⋯ elige un sticker y se crea un acceso directo en "
                                 + "tu pantalla de inicio, redondo y centrado. El "
                                 + "logo de Zticky se queda en el cajón de apps."},
-                {"11", "↗  Compartir y opinar",
+                {"11", "↻  Actualización desde GitHub",
+                        "La app comprueba de vez en cuando la última "
+                                + "versión en GitHub y te avisa si hay una "
+                                + "nueva. En ⋯, la píldora «↻ Actualización» "
+                                + "lo comprueba al momento. Descargas e "
+                                + "instalas encima sin perder datos; nada se "
+                                + "instala solo y no pasa por Google Play."},
+                {"12", "↗  Compartir y opinar",
                         "Abajo en ⋯: comparte Zticky por WhatsApp u otras "
                                 + "redes con el enlace de descarga, o reporta un "
                                 + "problema y da tu opinión en GitHub."},
@@ -3670,13 +3986,23 @@ public class MainActivity extends Activity {
                         + "el scraping y, aunque el riesgo con uso ligero es "
                         + "bajo, puede haber bloqueos temporales.",
                 COL_PEACH, COL_PEACH_TEXT));
-        content.addView(helpCard("♡", "Gratis y de código libre",
-                "Zticky es libre distribución, sin ánimo de lucro, sin "
-                        + "anuncios ni pagos: es y siempre será gratis. "
-                        + "Licencia MIT y código en GitHub, apoyando el código "
+        content.addView(helpCard("♡", "Legal: gratis y no comercial",
+                "No autorización de monetización: desde su primera "
+                        + "versión, Zticky no está autorizada para "
+                        + "monetizarse. No puede usarse con ánimo de lucro "
+                        + "—venta, anuncios, pagos, suscripciones ni "
+                        + "explotación comercial de la app o de versiones "
+                        + "derivadas— y cualquier intento de monetización "
+                        + "requiere la autorización previa y expresa de Z. "
+                        + "Sin esa autorización, no está permitido.\n\n"
+                        + "Es y siempre será gratis, sin anuncios ni pagos. "
+                        + "Desde la v1.5.3, licencia no comercial: úsala, "
+                        + "estúdiala, modifícala y compártela sin ánimo de "
+                        + "lucro, con atribución a Z y bajo la misma "
+                        + "licencia. Código en GitHub, apoyando el código "
                         + "abierto y la IA para democratizar la programación. "
-                        + "Las imágenes son de sus autores, para uso personal. "
-                        + "Sin garantías. — Z",
+                        + "Las imágenes son de sus autores, para uso "
+                        + "personal y no comercial. Sin garantías. — Z",
                 COL_MINT, COL_MINT_TEXT));
 
         Button close = new Button(this);
