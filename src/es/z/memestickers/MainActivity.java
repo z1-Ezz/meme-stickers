@@ -274,12 +274,11 @@ public class MainActivity extends Activity {
     private final Map<String, Pin> manualExported = new LinkedHashMap<>();
     private boolean manualExportedMode = false;
     /**
-     * Exportadas visibles en el feed (v1.6.3). Por defecto ocultas:
-     * al exportar, el pin desaparece y la rejilla se recoloca; el
-     * globito «◉ Exportadas» las muestra en gris y las vuelve a
-     * ocultar. Persistente en preferencias «estado».
+     * Filtro exclusivo de exportadas (v1.6.4). Sin pulsar: feed
+     * normal sin ninguna exportada. Pulsado: únicamente exportadas
+     * en gris, ninguna en color mezclada. Persistente.
      */
-    private boolean showExported = false;
+    private boolean onlyExported = false;
     private int hiddenExportedCount = 0;
     private int filter = FILTER_TODO;
 
@@ -350,8 +349,8 @@ public class MainActivity extends Activity {
         gifImporter = new GifImporter(this, gifLibrary);
         localFolderStore = new LocalFolderStore(this);
         exportedStore = new ExportedStore(this);
-        showExported = getSharedPreferences("estado", MODE_PRIVATE)
-                .getBoolean("show_exported", false);
+        onlyExported = getSharedPreferences("estado", MODE_PRIVATE)
+                .getBoolean("only_exported", false);
         exportedReconstructor = new ExportedReconstructor(
                 this, imageLoader, packStore, gifLibrary, exportedStore);
         pins.addAll(store.load());
@@ -729,11 +728,10 @@ public class MainActivity extends Activity {
         LinearLayout actionsRow = new LinearLayout(this);
         actionsRow.setOrientation(LinearLayout.HORIZONTAL);
         actionsRow.setGravity(Gravity.CENTER_VERTICAL);
-        // Globito lavanda abajo a la izquierda (v1.6.3): muestra u
-        // oculta las exportadas, junto a ▶ GIF. En modo GIF se oculta
-        // para no interferir con su rejilla.
+        // Globito lavanda abajo a la izquierda (v1.6.4): filtro
+        // exclusivo de exportadas, junto a ▶ GIF. En GIF se oculta.
         exportedBtn = new Button(this);
-        exportedBtn.setText(PinVisibility.label(showExported));
+        exportedBtn.setText(PinVisibility.label(onlyExported));
         exportedBtn.setAllCaps(false);
         exportedBtn.setSingleLine(true);
         exportedBtn.setTextSize(12);
@@ -745,9 +743,9 @@ public class MainActivity extends Activity {
         exportedBtn.setPadding(dp(13), dp(11), dp(13), dp(11));
         exportedBtn.setTextColor(COL_LAV_TEXT);
         exportedBtn.setContentDescription(
-                "Mostrar u ocultar los stickers ya exportados");
+                "Ver solo los stickers ya exportados en gris");
         exportedBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { toggleShowExported(); }
+            @Override public void onClick(View v) { toggleOnlyExported(); }
         });
         LinearLayout.LayoutParams ebLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -1075,17 +1073,15 @@ public class MainActivity extends Activity {
         modeBtn.setText(modeGif ? "Stickers" : "▶ GIF");
         if (exportedBtn != null) {
             exportedBtn.setVisibility(modeGif ? View.GONE : View.VISIBLE);
-            // ◎ hueco y sin borde = ocultas; ◉ relleno con borde
-            // lavanda = visibles en gris. Estado de un vistazo.
-            exportedBtn.setText(PinVisibility.label(showExported));
-            exportedBtn.setContentDescription(showExported
-                    ? "Exportadas visibles en gris. Tocar para ocultarlas"
-                    : "Exportadas ocultas. Tocar para verlas en gris");
+            // ◎ hueco = feed normal; ◉ relleno con borde = solo
+            // exportadas en gris. Estado de un vistazo.
+            exportedBtn.setText(PinVisibility.label(onlyExported));
+            exportedBtn.setContentDescription(onlyExported
+                    ? "Solo exportadas en gris. Tocar para volver al feed normal"
+                    : "Feed normal sin exportadas. Tocar para ver solo exportadas");
             exportedBtn.setBackground(rounded(COL_LAV, 99,
-                    showExported ? COL_LAV_TEXT : 0, showExported ? 2 : 0));
-            exportedBtn.setAlpha(showExported ? 1f : 0.75f);
-            exportedBtn.setText(showExported
-                    ? "◉ Exportadas" : "◎ Exportadas");
+                    onlyExported ? COL_LAV_TEXT : 0, onlyExported ? 2 : 0));
+            exportedBtn.setAlpha(onlyExported ? 1f : 0.75f);
         }
         boardTitle.setText(store.hasBoard()
                 ? store.getBoard().displayName() : "Elige tu tablero");
@@ -1114,10 +1110,9 @@ public class MainActivity extends Activity {
         // copiar ni ordenar todo en cada refresco/selección.
         List<Pin> all = mergeSorted(pins, localPins);
         PinMerge.dedupe(all); // cero duplicados también en la rejilla
-        // Exportadas fuera del feed salvo que se estén mostrando:
-        // la rejilla se recoloca sin huecos (PinVisibility).
+        // Filtro exclusivo: normal sin exportadas o solo exportadas.
         PinVisibility.Result vis = PinVisibility.filter(all,
-                exportedStore.snapshotIds(), showExported, filter,
+                exportedStore.snapshotIds(), onlyExported, filter,
                 startOfDay(0));
         filtered.addAll(vis.visible);
         hiddenExportedCount = vis.hiddenExported;
@@ -1146,12 +1141,16 @@ public class MainActivity extends Activity {
             int total = Math.max(store.getTotal(), pins.size());
             // Ocultas antes que cargados/locales: si el contador se
             // recorta en pantallas estrechas, cae la cola, no esto.
-            counterText.setText(filtered.size() + " visibles"
-                    + (hiddenExportedCount > 0
-                            ? " · " + hiddenExportedCount + " exportadas ocultas"
-                            : "")
-                    + " · " + pins.size() + "/~" + total + " cargados"
-                    + (localPins.isEmpty() ? "" : " · " + localPins.size() + " locales"));
+            counterText.setText(onlyExported
+                    ? filtered.size() + " exportadas en gris"
+                            + " · " + pins.size() + "/~" + total + " cargados"
+                            + (localPins.isEmpty() ? "" : " · " + localPins.size() + " locales")
+                    : filtered.size() + " visibles"
+                            + (hiddenExportedCount > 0
+                                    ? " · " + hiddenExportedCount + " exportadas ocultas"
+                                    : "")
+                            + " · " + pins.size() + "/~" + total + " cargados"
+                            + (localPins.isEmpty() ? "" : " · " + localPins.size() + " locales"));
             progress.setMax(total);
             progress.setProgress(Math.min(pins.size(), total));
             if (filtered.isEmpty()) {
@@ -1163,10 +1162,13 @@ public class MainActivity extends Activity {
                         : loading ? "Cargando pines…"
                         : pins.isEmpty() && localPins.isEmpty()
                                 ? "Todavía no hay pines cargados."
+                        : onlyExported
+                                ? "No hay exportadas de ese día en lo cargado.\n\n"
+                                        + "Toca ◉ Exportadas para volver al feed normal."
                         : hiddenExportedCount > 0
                                 ? "Todo lo de ese día ya está exportado "
                                         + "y oculto.\n\nToca ◎ Exportadas "
-                                        + "para volver a verlo en gris."
+                                        + "para ver solo las exportadas en gris."
                         : "Nada de ese día en lo cargado. Carga más abajo.");
             } else {
                 emptyText.setVisibility(View.GONE);
@@ -1223,39 +1225,43 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Globito «◉ Exportadas»: alterna ver/ocultar las exportadas y
-     * guarda la elección. Al ocultar, ninguna selección queda
-     * huérfana sobre un pin que ya no se ve.
+     * Globito «Exportadas»: filtro exclusivo. Al cambiar, ninguna
+     * selección queda sobre un pin que ya no se ve.
      */
-    private void toggleShowExported() {
-        showExported = !showExported;
+    private void toggleOnlyExported() {
+        onlyExported = !onlyExported;
         getSharedPreferences("estado", MODE_PRIVATE).edit()
-                .putBoolean("show_exported", showExported).apply();
-        if (!showExported) pruneHiddenSelections();
+                .putBoolean("only_exported", onlyExported).apply();
+        pruneHiddenSelections();
         updateAll();
-        toast(showExported
-                ? "Exportadas visibles en gris"
-                : "Exportadas ocultas del feed");
+        toast(onlyExported
+                ? "Solo exportadas en gris"
+                : "Feed normal sin exportadas");
     }
 
     /**
-     * Quita de la selección normal y de la manual los pines
-     * exportados que están ocultos, para que el contador de
-     * seleccionados nunca cuente algo invisible.
+     * Quita selecciones que no pertenecen a la vista actual:
+     * exportadas en feed normal, no exportadas en solo exportadas.
      */
     private void pruneHiddenSelections() {
-        if (showExported) return;
         java.util.Set<String> ids = exportedStore.snapshotIds();
-        java.util.Iterator<String> it = selected.iterator();
-        while (it.hasNext()) {
-            if (ids.contains(it.next())) it.remove();
+        java.util.Set<String> visibleKeys = new java.util.HashSet<>();
+        for (Pin pin : pins) {
+            boolean exported = ExportedIds.isExported(ids, ExportedIds.pinKeys(pin));
+            if (exported == onlyExported) visibleKeys.add(pin.key());
         }
+        for (Pin pin : localPins) {
+            boolean exported = ExportedIds.isExported(ids, ExportedIds.pinKeys(pin));
+            if (exported == onlyExported) visibleKeys.add(pin.key());
+        }
+        selected.retainAll(visibleKeys);
         java.util.Iterator<Map.Entry<String, Pin>> mit =
                 manualExported.entrySet().iterator();
         while (mit.hasNext()) {
             Map.Entry<String, Pin> e = mit.next();
-            if (ExportedIds.isExported(ids,
-                    ExportedIds.pinKeys(e.getValue()))) mit.remove();
+            boolean exported = ExportedIds.isExported(ids,
+                    ExportedIds.pinKeys(e.getValue()));
+            if (exported != onlyExported) mit.remove();
         }
     }
 
@@ -1290,7 +1296,7 @@ public class MainActivity extends Activity {
         int n = manualExported.size();
         exportedStore.markPins(new ArrayList<>(manualExported.values()));
         exitManualExportedMode();
-        // Desaparecen al momento si las exportadas están ocultas.
+        // En feed normal desaparecen; en solo exportadas se quedan en gris.
         pruneHiddenSelections();
         updateAll();
         toast(n == 1
@@ -1852,13 +1858,11 @@ public class MainActivity extends Activity {
                     + "carpetas locales, y si el mismo pin llega dos "
                     + "veces (otro tamaño, otro tablero o la caché) "
                     + "se queda una sola vez.",
-            "Las exportadas ya no estorban: en cuanto un sticker "
-                    + "queda exportado desaparece del feed y la "
-                    + "rejilla se recoloca. Con el globito lavanda "
-                    + "«◎ Exportadas» de abajo a la izquierda vuelves "
-                    + "a verlas en gris (pasa a «◉ Exportadas»), y "
-                    + "tocándolo otra vez se "
-                    + "ocultan. Recuerda tu elección.",
+            "Exportadas es ahora un filtro exclusivo: sin pulsar, "
+                    + "el feed normal no lleva ninguna exportada; "
+                    + "pulsado, solo ves las exportadas en gris, "
+                    + "sin ninguna en color mezclada y con su "
+                    + "conteo exacto. Recuerda tu elección.",
             "Marcar exportados a mano: mantén pulsado un sticker "
                     + "y elige varios; abajo, el globito menta "
                     + "«✓ Marcar como exportado» los deja en gris "
@@ -4591,10 +4595,11 @@ public class MainActivity extends Activity {
                                 + "comprueba al cargar y solo aparece una vez."},
                 {"3", "✓  Selecciona stickers",
                         "Toca los que quieras: borde melocotón y tick. Los que "
-                                + "ya exportaste desaparecen del feed; con el "
+                                + "ya exportaste no salen en el feed normal; el "
                                 + "globito lavanda «◎ Exportadas» de abajo a "
-                                + "la izquierda vuelves a verlos en gris con "
-                                + "«Exportado» y puedes repetirlos. ¿Alguno se "
+                                + "la izquierda es un filtro exclusivo: pulsado "
+                                + "solo ves las exportadas en gris, sin ninguna "
+                                + "en color, y puedes repetirlas. ¿Alguno se "
                                 + "exportó y no sale en gris? Mantén pulsado "
                                 + "un sticker, elige varios y toca abajo "
                                 + "«✓ Marcar como exportado»; la ✕ Cancelar "
@@ -5663,7 +5668,7 @@ public class MainActivity extends Activity {
             }
             pendingExportedPins = null;
             pendingExportedGifs = null;
-            // Desaparecen al momento si las exportadas están ocultas.
+            // En feed normal desaparecen; en solo exportadas se quedan en gris.
             pruneHiddenSelections();
             updateAll();
             toast("Carpeta añadida a WhatsApp");

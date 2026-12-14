@@ -400,7 +400,7 @@ public class PureTests {
         check(!ExportedIds.isExported(manualReg, ExportedIds.pinKeys(other)),
                 "manual: no elegido sigue sin marcar");
 
-        // Exportadas ocultas del feed (v1.6.3): filtrado puro
+        // Filtro exclusivo Exportadas (v1.6.4): filtrado puro
         long hoy0 = 2000000000000L;
         Pin visHoy = pin("501", hoy0 + 1000);
         Pin expHoy = pin("502", hoy0 + 2000);
@@ -427,25 +427,44 @@ public class PureTests {
         check(ocultas.hiddenExported == 3
                 && ocultas.exportedInFilter == 3,
                 "exportadas ocultas: contador de ocultas");
-        PinVisibility.Result mostradas = PinVisibility.filter(
+        PinVisibility.Result solo = PinVisibility.filter(
                 feed, expReg, true, 0, hoy0);
-        check(mostradas.visible.size() == 5
-                && mostradas.hiddenExported == 0,
-                "exportadas mostradas: todas en gris y seleccionables");
+        check(solo.visible.size() == 3
+                && solo.visible.contains(expHoy)
+                && solo.visible.contains(expAyer)
+                && solo.visible.contains(locExp)
+                && !solo.visible.contains(visHoy)
+                && !solo.visible.contains(locVis)
+                && solo.hiddenExported == 0
+                && solo.exportedInFilter == 3
+                && solo.nonExportedInFilter == 2,
+                "solo exportadas: ninguna en color mezclada");
         PinVisibility.Result hoyOcultas = PinVisibility.filter(
                 feed, expReg, false, 1, hoy0);
         check(hoyOcultas.visible.size() == 2
                 && hoyOcultas.hiddenExported == 2,
                 "filtro hoy + exportadas ocultas combinados");
-        PinVisibility.Result ayerMostradas = PinVisibility.filter(
+        PinVisibility.Result ayerSolo = PinVisibility.filter(
                 feed, expReg, true, 2, hoy0);
-        check(ayerMostradas.visible.size() == 1
-                && ayerMostradas.visible.contains(expAyer),
-                "filtro ayer mostrando exportadas");
+        check(ayerSolo.visible.size() == 1
+                && ayerSolo.visible.contains(expAyer),
+                "filtro ayer + solo exportadas");
+        PinVisibility.Result hoySolo = PinVisibility.filter(
+                feed, expReg, true, 1, hoy0);
+        check(hoySolo.visible.size() == 2
+                && hoySolo.visible.contains(expHoy)
+                && hoySolo.visible.contains(locExp),
+                "filtro hoy + solo exportadas, local incluida");
+        PinVisibility.Result semanaSolo = PinVisibility.filter(
+                feed, expReg, true, 3, hoy0);
+        check(semanaSolo.visible.size() == 3,
+                "filtro 7 días + solo exportadas");
         check(PinVisibility.filter(null, expReg, false, 0, hoy0)
                 .visible.isEmpty(), "filtrado null seguro");
         check(PinVisibility.filter(feed, null, false, 0, hoy0)
-                .visible.size() == 5, "sin registro no se oculta nada");
+                .visible.size() == 5, "sin registro feed normal completo");
+        check(PinVisibility.filter(feed, null, true, 0, hoy0)
+                .visible.isEmpty(), "sin registro solo exportadas vacío");
         PinVisibility.Result semanaOcultas = PinVisibility.filter(
                 feed, expReg, false, 3, hoy0);
         check(semanaOcultas.visible.size() == 2
@@ -456,10 +475,32 @@ public class PureTests {
                 && ocultas.visible.get(1) == visHoy
                 && feed.size() == 5,
                 "exportadas ocultas: orden conservado, entrada intacta");
+        // Conteos exactos pedidos por Z: 5→5 y 757→757
+        for (int n : new int[]{5, 757}) {
+            List<Pin> many = new ArrayList<>();
+            Set<String> manyReg = new HashSet<>();
+            for (int i = 0; i < n; i++) {
+                Pin e = pin("9" + (10000 + i), hoy0 + i);
+                many.add(e);
+                manyReg.addAll(ExportedIds.pinKeys(e));
+            }
+            for (int i = 0; i < 11; i++) {
+                many.add(pin("8" + (20000 + i), hoy0 + i));
+            }
+            PinVisibility.Result exact = PinVisibility.filter(
+                    many, manyReg, true, 0, hoy0);
+            check(exact.visible.size() == n
+                    && exact.exportedInFilter == n
+                    && exact.nonExportedInFilter == 11,
+                    "solo exportadas conteo exacto " + n);
+            check(PinVisibility.filter(many, manyReg, false, 0, hoy0)
+                    .visible.size() == 11,
+                    "feed normal sin exportadas conteo " + n);
+        }
         check(PinVisibility.label(false).equals("◎ Exportadas"),
-                "globito ◎ cuando están ocultas");
+                "globito ◎ en feed normal");
         check(PinVisibility.label(true).equals("◉ Exportadas"),
-                "globito ◉ cuando se ven en gris");
+                "globito ◉ en solo exportadas");
 
         // ExportedIds: GIF por id y por origen
         GifIndex.Item gif = new GifIndex.Item();
@@ -635,7 +676,7 @@ public class PureTests {
                 .equals("https://example.com/r"), "download página");
         check(UpdateCheck.parseRelease("{}") == null, "release vacía");
         check(UpdateCheck.parseRelease(null) == null, "release null");
-        check(Config.VERSION_NAME.equals("1.6.3"), "versión config");
+        check(Config.VERSION_NAME.equals("1.6.4"), "versión config");
         check(Config.LEGAL_URL.endsWith("/blob/main/LICENSE"), "legal url");
 
         // Appearance: fondo siempre pastel, blanco/negro/sistema

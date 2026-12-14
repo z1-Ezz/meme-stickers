@@ -7,15 +7,13 @@ import java.util.Set;
 /**
  * Qué pines se ven en el feed (Java puro, testeable en host).
  *
- * Regla de Z (v1.6.3): lo exportado desaparece automáticamente del
- * feed y la rejilla se recoloca sin huecos; el globito
- * «◉ Exportadas» lo vuelve a mostrar en gris y, al tocarlo otra
- * vez, lo oculta. Por defecto, ocultas.
+ * Regla de Z (v1.6.4): el globito «Exportadas» es un filtro
+ * exclusivo. Sin pulsar, el feed normal no contiene ninguna
+ * exportada; pulsado, contiene únicamente las exportadas en gris,
+ * sin ninguna en color mezclada. El conteo visible es exacto:
+ * si hay 5 exportadas que pasan el filtro de día, se ven 5.
  *
- * El filtrado por día y el de exportadas se aplican juntos: un pin
- * solo se ve si pasa el filtro de día y (no está exportado o las
- * exportadas se están mostrando). Los contadores distinguen visibles
- * de exportadas ocultas para no contar como visible lo que no se ve.
+ * El filtrado por día y el de exportadas se aplican juntos.
  *
  * Solo stickers (pines e imágenes locales): en modo GIF no hay
  * globito, los GIF exportados siguen en gris y la pulsación larga
@@ -26,31 +24,33 @@ public final class PinVisibility {
     private PinVisibility() { }
 
     /**
-     * Texto del globito según estado: ◎ hueco = exportadas ocultas,
-     * ◉ relleno = visibles en gris. Así se sabe de un vistazo.
+     * Texto del globito según estado: ◎ hueco = feed normal sin
+     * exportadas, ◉ relleno = solo exportadas en gris.
      */
-    public static String label(boolean showExported) {
-        return (showExported ? "◉" : "◎") + " Exportadas";
+    public static String label(boolean onlyExported) {
+        return (onlyExported ? "◉" : "◎") + " Exportadas";
     }
 
     /** Resultado del filtrado: visibles + cuántas exportadas se ocultan. */
     public static final class Result {
         public final List<Pin> visible = new ArrayList<>();
-        /** Exportadas que pasan el filtro de día pero están ocultas. */
+        /** Exportadas que pasan el filtro de día pero no se ven. */
         public int hiddenExported = 0;
         /** Exportadas que pasan el filtro de día (se vean o no). */
         public int exportedInFilter = 0;
+        /** No exportadas que pasan el filtro de día. */
+        public int nonExportedInFilter = 0;
     }
 
     /**
      * @param all            pines ya deduplicados y ordenados
      * @param exportedIds    registro de exportados (claves ExportedIds)
-     * @param showExported   true si el globito está mostrando exportadas
+     * @param onlyExported   true si el filtro exclusivo está activo
      * @param filter         0 todo, 1 hoy, 2 ayer, 3 últimos 7 días
      * @param todayStart     inicio de hoy (epoch ms)
      */
     public static Result filter(List<Pin> all, Set<String> exportedIds,
-                                boolean showExported, int filter,
+                                boolean onlyExported, int filter,
                                 long todayStart) {
         Result r = new Result();
         if (all == null) return r;
@@ -71,10 +71,13 @@ public final class PinVisibility {
                     exportedIds, ExportedIds.pinKeys(p));
             if (exported) {
                 r.exportedInFilter++;
-                if (!showExported) {
+                if (!onlyExported) {
                     r.hiddenExported++;
                     continue;
                 }
+            } else {
+                r.nonExportedInFilter++;
+                if (onlyExported) continue;
             }
             r.visible.add(p);
         }
