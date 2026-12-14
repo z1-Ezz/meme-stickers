@@ -81,7 +81,9 @@ import java.io.InputStream;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -233,7 +235,7 @@ public class MainActivity extends Activity {
         updateAll();
     }
 
-    private static final int VERSION_CODE = 19;
+    private static final int VERSION_CODE = 20;
     private static final String REPORT_URL =
             "https://github.com/z1-Ezz/meme-stickers/issues/new";
 
@@ -264,6 +266,13 @@ public class MainActivity extends Activity {
     private final List<Pin> localPins = new ArrayList<>();
     private final List<Pin> filtered = new ArrayList<>();
     private final Set<String> selected = new LinkedHashSet<>();
+    /**
+     * Selección manual para marcar exportados (v1.6.2), separada de la
+     * selección para crear carpeta: sin límite de 30 y sin tocarla.
+     * Guarda el Pin por clave para marcar aunque cambie el filtro.
+     */
+    private final Map<String, Pin> manualExported = new LinkedHashMap<>();
+    private boolean manualExportedMode = false;
     private int filter = FILTER_TODO;
 
     private boolean modeGif = false;
@@ -289,6 +298,8 @@ public class MainActivity extends Activity {
     private Button modeBtn;
     private TextView boardTitle;
     private TextView selectedText;
+    private LinearLayout manualExportedRow;
+    private Button markExportedBtn;
     private TextView counterText;
     private TextView emptyText;
     private ProgressBar progress;
@@ -592,6 +603,65 @@ public class MainActivity extends Activity {
         divLp.bottomMargin = dp(6);
         bottomZone.addView(bottomDivider, divLp);
 
+        // Globitos de marcar exportados a mano (v1.6.2): fila reservada
+        // en la zona inferior, visible solo en ese modo; nunca flota
+        // sobre la rejilla. Menta «✓ Marcar como exportado» y, al lado,
+        // círculo rosa ✕ con «Cancelar», fiel al mockup aprobado.
+        manualExportedRow = new LinearLayout(this);
+        manualExportedRow.setOrientation(LinearLayout.HORIZONTAL);
+        manualExportedRow.setGravity(Gravity.CENTER_VERTICAL);
+        manualExportedRow.setPadding(0, dp(2), 0, dp(8));
+        manualExportedRow.setVisibility(View.GONE);
+        markExportedBtn = new Button(this);
+        markExportedBtn.setText("✓  Marcar como exportado");
+        markExportedBtn.setAllCaps(false);
+        markExportedBtn.setSingleLine(true);
+        markExportedBtn.setTextSize(13);
+        markExportedBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        markExportedBtn.setMinHeight(0);
+        markExportedBtn.setMinimumHeight(0);
+        markExportedBtn.setMinWidth(0);
+        markExportedBtn.setMinimumWidth(0);
+        markExportedBtn.setPadding(dp(16), dp(11), dp(16), dp(11));
+        markExportedBtn.setTextColor(COL_MINT_TEXT);
+        markExportedBtn.setBackground(rounded(COL_MINT, 99,
+                COL_MINT_STRONG, 1));
+        markExportedBtn.setContentDescription(
+                "Marcar los stickers elegidos como exportados");
+        markExportedBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { markManualExported(); }
+        });
+        manualExportedRow.addView(markExportedBtn,
+                new LinearLayout.LayoutParams(0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView cancelX = new TextView(this);
+        cancelX.setText("✕");
+        cancelX.setTextColor(COL_PINK_TEXT);
+        cancelX.setTextSize(16);
+        cancelX.setTypeface(Typeface.DEFAULT_BOLD);
+        cancelX.setGravity(Gravity.CENTER);
+        cancelX.setBackground(rounded(COL_PINK, 99, 0, 0));
+        cancelX.setContentDescription("Cancelar selección");
+        cancelX.setClickable(true);
+        cancelX.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { cancelManualExported(); }
+        });
+        LinearLayout.LayoutParams cxLp = new LinearLayout.LayoutParams(dp(42), dp(42));
+        cxLp.leftMargin = dp(10);
+        manualExportedRow.addView(cancelX, cxLp);
+        TextView cancelText = new TextView(this);
+        cancelText.setText("Cancelar");
+        cancelText.setTextColor(COL_TEXT);
+        cancelText.setTextSize(13);
+        cancelText.setPadding(dp(7), dp(10), dp(2), dp(10));
+        cancelText.setClickable(true);
+        cancelText.setContentDescription("Cancelar selección");
+        cancelText.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { cancelManualExported(); }
+        });
+        manualExportedRow.addView(cancelText);
+        bottomZone.addView(manualExportedRow);
+
         // Fila compacta de carga
         LinearLayout loadRow = new LinearLayout(this);
         loadRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -824,6 +894,9 @@ public class MainActivity extends Activity {
     }
 
     private void toggleMode() {
+        // El modo GIF conserva su pulsación larga para borrar: el modo
+        // de marcar exportados es solo de la rejilla de stickers.
+        exitManualExportedMode();
         // Cada modo recuerda su nombre de carpeta.
         if (modeGif) nameGif = nameInput.getText().toString();
         else nameStickers = nameInput.getText().toString();
@@ -939,6 +1012,8 @@ public class MainActivity extends Activity {
             closeDrawer();
         } else if (sheetOverlay.getVisibility() == View.VISIBLE) {
             closeSheet();
+        } else if (manualExportedMode) {
+            cancelManualExported();
         } else {
             super.onBackPressed();
         }
@@ -953,6 +1028,7 @@ public class MainActivity extends Activity {
         boardTitle.setText(store.hasBoard()
                 ? store.getBoard().displayName() : "Elige tu tablero");
         selectedText.setText(currentSelectedCount() + " seleccionados");
+        updateManualExportedUi();
         if (modeGif && grid.getAdapter() != gifAdapter) grid.setAdapter(gifAdapter);
         if (!modeGif && grid.getAdapter() != adapter) grid.setAdapter(adapter);
         for (int i = 0; i < chipBtns.size(); i++) {
@@ -1063,7 +1139,58 @@ public class MainActivity extends Activity {
     private void updateSelectionUi() {
         selectedText.setText(currentSelectedCount() + " seleccionados");
         fab.setCount(currentSelectedCount());
+        updateManualExportedUi();
         if (sheetOverlay.getVisibility() == View.VISIBLE) updateSheetInfo();
+    }
+
+    /** Globitos de marcar exportados: solo en ese modo y sin GIF. */
+    private void updateManualExportedUi() {
+        if (manualExportedRow == null) return;
+        boolean show = manualExportedMode && !modeGif;
+        manualExportedRow.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (markExportedBtn != null) {
+            boolean any = !manualExported.isEmpty();
+            markExportedBtn.setEnabled(any);
+            markExportedBtn.setAlpha(any ? 1f : 0.45f);
+        }
+    }
+
+    /** Pulsación larga en un pin: entra en modo marcar exportados. */
+    private void enterManualExportedMode(Pin pin) {
+        manualExportedMode = true;
+        manualExported.put(pin.key(), pin);
+        adapter.notifyDataSetChanged();
+        updateSelectionUi();
+    }
+
+    /** Sale del modo sin marcar nada; la selección normal no se toca. */
+    private void exitManualExportedMode() {
+        manualExportedMode = false;
+        manualExported.clear();
+        updateManualExportedUi();
+    }
+
+    private void cancelManualExported() {
+        exitManualExportedMode();
+        adapter.notifyDataSetChanged();
+        updateSelectionUi();
+    }
+
+    /**
+     * Marca a mano los elegidos como exportados (gris «✓ exportado»),
+     * persistidos en ExportedStore igual que una carpeta confirmada
+     * por WhatsApp. Limpia modo/selección manual y confirma con toast.
+     */
+    private void markManualExported() {
+        if (manualExported.isEmpty()) return;
+        int n = manualExported.size();
+        exportedStore.markPins(new ArrayList<>(manualExported.values()));
+        exitManualExportedMode();
+        adapter.notifyDataSetChanged();
+        updateSelectionUi();
+        toast(n == 1
+                ? "✓ 1 sticker marcado como exportado"
+                : "✓ " + n + " stickers marcados como exportados");
     }
 
     private long startOfDay(int offsetDays) {
@@ -1614,18 +1741,15 @@ public class MainActivity extends Activity {
         layout.addView(dialogTitle("Novedades"));
         layout.addView(dialogBody("Esto ha cambiado en esta versión:"));
         String[] items = {
-            "Nuevo globito ☕ Apoyar abajo en la barra: donación "
-                    + "voluntaria a Z en Ko-fi. La app sigue gratis "
-                    + "y sin ánimo de lucro; donar no desbloquea "
-                    + "nada, es solo un café de agradecimiento.",
-            "Barra lateral simple como antes, con Ayuda, "
-                    + "Compartir, Reportar y Apoyar, y el apartado "
-                    + "legal en pequeñito enlazado a GitHub.",
-            "Apartado legal: Zticky no puede monetizarse ni "
-                    + "usarse con ánimo de lucro sin autorización "
-                    + "de Z; licencia no comercial. Las donaciones "
-                    + "voluntarias a Z no son venta ni monetización "
-                    + "de la app por terceros."
+            "Marcar exportados a mano: mantén pulsado un sticker "
+                    + "y elige varios; abajo, el globito menta "
+                    + "«✓ Marcar como exportado» los deja en gris "
+                    + "aunque la sincronización no lo hubiera "
+                    + "detectado. La ✕ Cancelar sale sin marcar.",
+            "Funciona igual con pines de Pinterest y con "
+                    + "imágenes de tus carpetas locales, y no toca "
+                    + "la selección normal para crear carpetas ni "
+                    + "el modo GIF."
         };
         for (String item : items) {
             TextView t = new TextView(this);
@@ -2568,6 +2692,7 @@ public class MainActivity extends Activity {
         imageLoader.clearDiskCache();
         pins.clear();
         selected.clear();
+        exitManualExportedMode();
         store.clearPaginationForAllBoards();
         cachePrefs().edit()
                 .putLong("cache_last_clear", System.currentTimeMillis())
@@ -4347,7 +4472,11 @@ public class MainActivity extends Activity {
                 {"3", "✓  Selecciona stickers",
                         "Toca los que quieras: borde melocotón y tick. Los que "
                                 + "ya exportaste salen en gris con «Exportado»; "
-                                + "puedes repetirlos si quieres."},
+                                + "puedes repetirlos si quieres. ¿Alguno se "
+                                + "exportó y no sale en gris? Mantén pulsado "
+                                + "un sticker, elige varios y toca abajo "
+                                + "«✓ Marcar como exportado»; la ✕ Cancelar "
+                                + "sale sin marcar nada."},
                 {"4", "💬  Crea la carpeta",
                         "Botón WhatsApp ↗: ponle nombre (de 3 a 30 stickers) "
                                 + "y WhatsApp te pedirá confirmar la carpeta."},
@@ -5099,6 +5228,7 @@ public class MainActivity extends Activity {
         pins.clear();
         pins.addAll(store.load());
         selected.clear();
+        exitManualExportedMode();
         filter = FILTER_TODO;
         nameStickers = board.slug + " de " + Config.PUBLISHER;
         if (!modeGif) nameInput.setText(nameStickers);
@@ -5438,11 +5568,21 @@ public class MainActivity extends Activity {
                 cell = new Cell(MainActivity.this);
             }
             final Pin pin = filtered.get(pos);
-            boolean isSel = selected.contains(pin.key());
+            boolean isSel = selected.contains(pin.key())
+                    || manualExported.containsKey(pin.key());
             cell.bind(pin, isSel);
             cell.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
-                    if (selected.contains(pin.key())) {
+                    if (manualExportedMode) {
+                        // En este modo tocar elige para marcar
+                        // exportados, sin límite de 30 ni tocar la
+                        // selección de crear carpeta.
+                        if (manualExported.containsKey(pin.key())) {
+                            manualExported.remove(pin.key());
+                        } else {
+                            manualExported.put(pin.key(), pin);
+                        }
+                    } else if (selected.contains(pin.key())) {
                         selected.remove(pin.key());
                     } else if (selected.size() >= 30) {
                         toast("Máximo 30 stickers por carpeta");
@@ -5450,10 +5590,20 @@ public class MainActivity extends Activity {
                     } else {
                         selected.add(pin.key());
                     }
-                    cell.bind(pin, selected.contains(pin.key()));
+                    cell.bind(pin, selected.contains(pin.key())
+                            || manualExported.containsKey(pin.key()));
                     updateSelectionUi();
                 }
             });
+            // Pulsación larga: modo marcar exportados a mano.
+            // Devolver true consume el gesto: no dispara el click.
+            cell.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override public boolean onLongClick(View v) {
+                    enterManualExportedMode(pin);
+                    return true;
+                }
+            });
+            cell.setLongClickable(true);
             return cell;
         }
     }

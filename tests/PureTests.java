@@ -309,6 +309,18 @@ public class PureTests {
         check(!ExportedIds.isExported(localReg, ExportedIds.pinKeys(local2)),
                 "local distinto no exportado");
 
+        // Marcar exportados a mano (v1.6.2): lote pin + local en el
+        // mismo registro que usa ExportedStore.markPins
+        Set<String> manualReg = new HashSet<>();
+        manualReg.addAll(ExportedIds.pinKeys(exp));
+        manualReg.addAll(ExportedIds.pinKeys(local));
+        check(ExportedIds.isExported(manualReg, ExportedIds.pinKeys(exp)),
+                "manual: pin marcado exportado");
+        check(ExportedIds.isExported(manualReg, ExportedIds.pinKeys(local)),
+                "manual: local marcado exportado");
+        check(!ExportedIds.isExported(manualReg, ExportedIds.pinKeys(other)),
+                "manual: no elegido sigue sin marcar");
+
         // ExportedIds: GIF por id y por origen
         GifIndex.Item gif = new GifIndex.Item();
         gif.id = "gif_abc";
@@ -483,7 +495,7 @@ public class PureTests {
                 .equals("https://example.com/r"), "download página");
         check(UpdateCheck.parseRelease("{}") == null, "release vacía");
         check(UpdateCheck.parseRelease(null) == null, "release null");
-        check(Config.VERSION_NAME.equals("1.6.0"), "versión config");
+        check(Config.VERSION_NAME.equals("1.6.2"), "versión config");
         check(Config.LEGAL_URL.endsWith("/blob/main/LICENSE"), "legal url");
 
         // Appearance: fondo siempre pastel, blanco/negro/sistema
