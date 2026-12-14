@@ -2,18 +2,19 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <!-- globo verde tipo WhatsApp -->
-    <path android:fillColor="#25d366"
-        android:pathData="M54,22 a32,32 0 1,0 0.1,0 z M54,29 a25,25 0 1,1 -0.1,0 z" />
-    <path android:fillColor="#25d366"
-        android:pathData="M31,73 L25,89 L43,81 z" />
-    <!-- teléfono blanco -->
-    <group android:translateX="36" android:translateY="36"
-        android:scaleX="1.5" android:scaleY="1.5">
-        <path android:fillColor="#ffffff"
-            android:pathData="M6.62,10.79 c1.44,2.83 3.76,5.14 6.59,6.59 l2.2,-2.2 c0.27,-0.27 0.67,-0.36 1.02,-0.24 c1.12,0.37 2.33,0.57 3.57,0.57 c0.55,0 1,0.45 1,1 L21,20 c0,0.55 -0.45,1 -1,1 C10.61,21 3,13.39 3,4 c0,-0.55 0.45,-1 1,-1 L7.5,3 c0.55,0 1,0.45 1,1 c0,1.25 0.2,2.45 0.57,3.57 c0.11,0.35 0.03,0.74 -0.25,1.02 z" />
+    <!-- pila de stickers: trasero verde girado -->
+    <group android:rotation="8" android:pivotX="56" android:pivotY="52">
+        <path android:fillColor="#25d366"
+            android:pathData="M45,31 H67 A10,10 0 0 1 77,41 V63 A10,10 0 0 1 67,73 H45 A10,10 0 0 1 35,63 V41 A10,10 0 0 1 45,31 Z" />
     </group>
-    <!-- acento rojo mate -->
-    <path android:fillColor="#a63d3d"
-        android:pathData="M79,23 a7,7 0 1,0 0.1,0 z" />
+    <!-- sticker delantero crema con la Z roja mate -->
+    <group android:rotation="-6" android:pivotX="51" android:pivotY="58">
+        <path android:fillColor="#f3ead9"
+            android:pathData="M40,37 H62 A10,10 0 0 1 72,47 V69 A10,10 0 0 1 62,79 H40 A10,10 0 0 1 30,69 V47 A10,10 0 0 1 40,37 Z" />
+        <path android:fillColor="#a63d3d"
+            android:pathData="M41,47 H61 V54 L48,64 H61 V71 H41 V64 L54,54 H41 Z" />
+    </group>
+    <!-- play de GIF -->
+    <path android:fillColor="#141114"
+        android:pathData="M68,65 L79,71.5 L68,78 Z" />
 </vector>

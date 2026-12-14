@@ -1,4 +1,4 @@
-# meme_ Stickers
+# Z_stickers
 
 **Convierte un tablero de Pinterest en carpetas de stickers de WhatsApp, y enlaces de Twitter/X o GIF en stickers animados, desde el móvil y sin apps intermediarias.**
 

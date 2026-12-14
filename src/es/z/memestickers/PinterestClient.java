@@ -35,8 +35,11 @@ public class PinterestClient {
     public static final String BOARD_PAGE = Config.BOARD_PAGE;
     private static final String RSS_URL = Config.RSS_URL;
     private static final String UA =
-            "Mozilla/5.0 (Linux; Android 14; Pixel 8 Pro) AppleWebKit/537.36 " +
-            "(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+            "Mozilla/5.0 (Linux; Android 15; Pixel 8 Pro) AppleWebKit/537.36 " +
+            "(KHTML, like Gecko) Chrome/138.0.0.0 Mobile Safari/537.36";
+
+    /** Hosts equivalentes de Pinterest para reintentar si uno corta (403/429). */
+    private static final String[] HOSTS = {"www.pinterest.com", "es.pinterest.com"};
 
     public static class HttpError extends Exception {
         public final int code;
@@ -54,9 +57,83 @@ public class PinterestClient {
         public int pinCount = 0;
     }
 
+    // ---------- Sesión ----------
+
+    /**
+     * ¿Hay sesión autenticada de verdad en esta cadena de cookies?
+     * «_auth» guarda el id del usuario conectado (vacío/0 sin sesión) y
+     * «__Secure-s_a» es otra cookie de autenticación. «_pinterest_sess»
+     * NO sirve como prueba: Pinterest la deja puesta también sin sesión.
+     */
+    static boolean hasAuthSession(String cookies) {
+        if (cookies == null || cookies.isEmpty()) return false;
+        for (String part : cookies.split(";")) {
+            String t = part.trim();
+            int eq = t.indexOf('=');
+            if (eq <= 0) continue;
+            String name = t.substring(0, eq);
+            String value = t.substring(eq + 1).trim();
+            if (value.isEmpty() || "0".equals(value) || "false".equalsIgnoreCase(value)) continue;
+            if ("_auth".equals(name) || "__Secure-s_a".equals(name)) return true;
+        }
+        return false;
+    }
+
+    /** Cookies de sesión si hay login real; null si no (no enviar anónimas). */
+    private static String sessionCookies() {
+        try {
+            CookieManager cm = CookieManager.getInstance();
+            for (String host : HOSTS) {
+                String cookies = cm.getCookie("https://" + host + "/");
+                if (hasAuthSession(cookies)) return cookies;
+            }
+        } catch (Exception ignored) { }
+        return null;
+    }
+
+    /** ¿Hay sesión de Pinterest conectada en el WebView de la app? */
+    public static boolean isLoggedIn() {
+        return sessionCookies() != null;
+    }
+
     // ---------- HTTP ----------
 
+    /**
+     * GET con reintentos acotados ante corte (403/429): pausa breve y
+     * host alternativo (www <-> es) con las mismas cabeceras completas,
+     * y un último intento en el host original. Máximo 3 intentos.
+     */
     private static String httpGet(String url, boolean json) throws Exception {
+        String alt = swapHost(url);
+        String[] attempts = alt.equals(url)
+                ? new String[]{url}
+                : new String[]{url, alt, url};
+        HttpError last = null;
+        for (int i = 0; i < attempts.length; i++) {
+            if (i > 0) Thread.sleep(i == 1 ? 1200 : 2500);
+            try {
+                return httpGetOnce(attempts[i], json);
+            } catch (HttpError e) {
+                last = e;
+                if (e.code != 403 && e.code != 429) throw e;
+            }
+        }
+        throw last;
+    }
+
+    /** Cambia www.pinterest.com por es.pinterest.com y viceversa. */
+    static String swapHost(String url) {
+        if (url == null) return "";
+        if (url.contains("//" + HOSTS[0] + "/")) {
+            return url.replace("//" + HOSTS[0] + "/", "//" + HOSTS[1] + "/");
+        }
+        if (url.contains("//" + HOSTS[1] + "/")) {
+            return url.replace("//" + HOSTS[1] + "/", "//" + HOSTS[0] + "/");
+        }
+        return url;
+    }
+
+    private static String httpGetOnce(String url, boolean json) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(15000);
         c.setReadTimeout(25000);
@@ -73,18 +150,18 @@ public class PinterestClient {
         } else {
             c.setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
         }
-        try {
-            String cookies = CookieManager.getInstance().getCookie(Config.PINTEREST_BASE_URL);
-            if (cookies != null && !cookies.isEmpty()) {
-                c.setRequestProperty("Cookie", cookies);
-                for (String part : cookies.split(";")) {
-                    String t = part.trim();
-                    if (t.startsWith("csrftoken=")) {
-                        c.setRequestProperty("x-csrftoken", t.substring("csrftoken=".length()));
-                    }
+        // Solo se mandan cookies si hay sesión autenticada de verdad:
+        // las anónimas que deja el WebView pueden provocar rechazo.
+        String cookies = sessionCookies();
+        if (cookies != null) {
+            c.setRequestProperty("Cookie", cookies);
+            for (String part : cookies.split(";")) {
+                String t = part.trim();
+                if (t.startsWith("csrftoken=")) {
+                    c.setRequestProperty("x-csrftoken", t.substring("csrftoken=".length()));
                 }
             }
-        } catch (Exception ignored) { }
+        }
         int code = c.getResponseCode();
         if (code < 200 || code >= 300) {
             c.disconnect();
@@ -160,6 +237,7 @@ public class PinterestClient {
 
     public BoardInfo resolveBoard() throws Exception {
         BoardInfo info = new BoardInfo();
+        HttpError resourceError = null;
         try {
             JSONObject options = new JSONObject();
             options.put("username", Config.PINTEREST_USERNAME);
@@ -173,11 +251,19 @@ public class PinterestClient {
                 info.pinCount = board.optInt("pin_count", 0);
             }
         } catch (Exception e) {
-            if (e instanceof HttpError && (((HttpError) e).code == 401 || ((HttpError) e).code == 403)) throw e;
-            // sigue con el fallback HTML
+            // Aunque el recurso corte (401/403/429), la página HTML del
+            // tablero suele responder y trae board_id y pin_count en el
+            // JSON incrustado: se intenta antes de rendirse.
+            if (e instanceof HttpError) resourceError = (HttpError) e;
         }
         if (info.boardId.isEmpty()) {
-            String html = httpGet(BOARD_PAGE, false);
+            String html;
+            try {
+                html = httpGet(BOARD_PAGE, false);
+            } catch (Exception e) {
+                if (resourceError != null) throw resourceError;
+                throw e;
+            }
             info.boardId = firstMatch(html, "\"board_id\"\\s*:\\s*\"?(\\d+)\"?");
             if (info.boardId.isEmpty()) {
                 // objeto tablero dentro del JSON incrustado: id junto a pin_count
@@ -190,6 +276,7 @@ public class PinterestClient {
             if (info.pinCount == 0) {
                 info.pinCount = parseInt(firstMatch(html, "\"pin_count\"\\s*:\\s*(\\d+)"));
             }
+            if (info.boardId.isEmpty() && resourceError != null) throw resourceError;
         }
         return info;
     }

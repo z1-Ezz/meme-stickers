@@ -758,15 +758,16 @@ public class MainActivity extends Activity {
 
     private void loadMore(final boolean all) {
         if (loading) return;
-        if (store.isReachedEnd()) {
-            if (pins.size() < store.getTotal() * 0.8 && !isLoggedIn()) {
-                pendingAfterLogin = all ? 2 : 1;
-                offerLogin("Pinterest solo ha dejado cargar " + pins.size()
-                        + " pines sin sesión. Conecta tu cuenta una vez y sigo cargando el tablero.");
-            } else {
-                toast("Ya está todo el tablero cargado");
-            }
+        if (store.isReachedEnd() && pins.size() >= store.getTotal() * 0.8) {
+            toast("Ya está todo el tablero cargado");
             return;
+        }
+        if (store.isReachedEnd()) {
+            // Fin marcado pero con muchos pines sin cargar: fue un corte,
+            // no el final real. Reintentar paginación fresca antes de
+            // pedir login; solo si este intento se corta se ofrece conectar.
+            store.setReachedEnd(false);
+            store.setBookmark("");
         }
         loading = true;
         loadingAll = all;
@@ -820,7 +821,9 @@ public class MainActivity extends Activity {
                             break;
                         }
                         postUpdate();
-                        if (!all && addedTotal > 0) break;
+                        // +50 sigue paginando hasta juntar ~50 nuevos:
+                        // la primera página solapa mucho con el RSS.
+                        if (!all && addedTotal >= 50) break;
                         Thread.sleep(400);
                     }
                     final int addedF = addedTotal;
@@ -834,8 +837,16 @@ public class MainActivity extends Activity {
                             } else if (cutF && !isLoggedIn()) {
                                 pendingAfterLogin = all ? 2 : 1;
                                 offerLogin("Pinterest ha cortado la carga en " + pins.size()
-                                        + " pines, probablemente por falta de sesión. "
-                                        + "Conecta tu cuenta una vez y sigo desde ahí.");
+                                        + " de ~" + store.getTotal() + " pines (fin de "
+                                        + "paginación sin sesión). Conecta tu cuenta una "
+                                        + "vez y sigo desde ahí.");
+                            } else if (cutF) {
+                                showError("Pinterest ha cortado la carga en " + pins.size()
+                                        + " de ~" + store.getTotal() + " pines aun con "
+                                        + "sesión (fin de paginación). Reintenta en un rato.",
+                                        new Runnable() {
+                                            @Override public void run() { loadMore(all); }
+                                        });
                             } else if (store.isReachedEnd()) {
                                 toast("Tablero completo: " + pins.size() + " pines");
                             } else if (addedF > 0) {
@@ -851,14 +862,25 @@ public class MainActivity extends Activity {
                             finishLoad();
                             if (e instanceof PinterestClient.HttpError) {
                                 int code = ((PinterestClient.HttpError) e).code;
-                                if (code == 401 || code == 403) {
+                                if (code == 401 || code == 403 || code == 429) {
                                     pendingAfterLogin = all ? 2 : 1;
-                                    offerLogin("Pinterest ha rechazado la carga (error " + code
-                                            + "). Conecta tu cuenta una vez y lo reintento.");
+                                    offerLogin("Pinterest ha rechazado la carga (error HTTP "
+                                            + code + ") tras reintentar. Conecta tu cuenta "
+                                            + "una vez y lo reintento.");
                                     return;
                                 }
+                                showError("No se han podido cargar más pines (error HTTP "
+                                        + code + "). Revisa tu conexión e inténtalo otra vez.",
+                                        new Runnable() {
+                                            @Override public void run() { loadMore(all); }
+                                        });
+                                return;
                             }
-                            showError("No se han podido cargar más pines. Revisa tu conexión e inténtalo otra vez.",
+                            String detail = e.getMessage();
+                            showError("No se han podido cargar más pines"
+                                    + (detail != null && !detail.isEmpty()
+                                            ? " (" + detail + ")" : "")
+                                    + ". Revisa tu conexión e inténtalo otra vez.",
                                     new Runnable() {
                                         @Override public void run() { loadMore(all); }
                                     });
@@ -891,12 +913,9 @@ public class MainActivity extends Activity {
     }
 
     private boolean isLoggedIn() {
-        try {
-            String cookies = CookieManager.getInstance().getCookie(Config.PINTEREST_BASE_URL);
-            return cookies != null && cookies.contains("_auth=1");
-        } catch (Exception e) {
-            return false;
-        }
+        // Sesión real en www o es.pinterest.com (_auth con id, no solo
+        // cookies anónimas); la detección vive en PinterestClient.
+        return PinterestClient.isLoggedIn();
     }
 
     private void showError(String msg, final Runnable retry) {
