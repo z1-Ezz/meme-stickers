@@ -6,8 +6,8 @@ package es.z.memestickers;
  * No hay tablero por defecto ni cuenta precargada: la primera vez la
  * app pide pegar el enlace de un tablero o iniciar sesión en Pinterest
  * para elegir uno, y lo elegido queda guardado en el móvil. La única
- * referencia a un tablero concreto es el ejemplo de la barra lateral
- * («Mira este ejemplo»), que no se carga hasta que el usuario lo pide.
+ * referencia a un tablero concreto es la muestra de la barra lateral
+ * («Muestra»), que no se carga hasta que el usuario lo pide.
  * La identidad pública es siempre «Z».
  */
 public final class Config {
@@ -34,15 +34,15 @@ public final class Config {
     public static final String PINTEREST_LOGIN_URL_ES =
             "https://es.pinterest.com/login/";
 
-    // --- Ejemplo de la barra lateral (no es un tablero por defecto) ---
+    // --- Muestra de la barra lateral (no es un tablero por defecto) ---
 
-    /** Usuario del tablero de ejemplo «Mira este ejemplo». */
+    /** Usuario del tablero de muestra «Muestra». */
     public static final String EXAMPLE_USERNAME = "zz0ne";
 
-    /** Slug del tablero de ejemplo. */
+    /** Slug del tablero de muestra. */
     public static final String EXAMPLE_SLUG = "meme_";
 
-    /** Enlace público del tablero de ejemplo, para mostrarlo tal cual. */
+    /** Enlace público del tablero de muestra, para mostrarlo tal cual. */
     public static final String EXAMPLE_URL =
             PINTEREST_BASE_URL + EXAMPLE_USERNAME + "/" + EXAMPLE_SLUG + "/";
 
@@ -50,11 +50,14 @@ public final class Config {
     public static final String GITHUB_URL =
             "https://github.com/z1-Ezz/meme-stickers";
 
+    /** Documento legal completo (licencia no comercial) en GitHub. */
+    public static final String LEGAL_URL = GITHUB_URL + "/blob/main/LICENSE";
+
     /** Descargas públicas de la app en GitHub Releases. */
     public static final String GITHUB_RELEASES_URL = GITHUB_URL + "/releases";
 
     /** Versión instalada (debe coincidir con versionName del manifest). */
-    public static final String VERSION_NAME = "1.5.3";
+    public static final String VERSION_NAME = "1.6.0";
 
     /**
      * Última release pública en GitHub (API sin cuenta). La app la

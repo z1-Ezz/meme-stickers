@@ -1,3 +1,4 @@
+import es.z.memestickers.Appearance;
 import es.z.memestickers.BoardInfoParser;
 import es.z.memestickers.Config;
 import es.z.memestickers.CachePolicy;
@@ -482,7 +483,25 @@ public class PureTests {
                 .equals("https://example.com/r"), "download página");
         check(UpdateCheck.parseRelease("{}") == null, "release vacía");
         check(UpdateCheck.parseRelease(null) == null, "release null");
-        check(Config.VERSION_NAME.equals("1.5.3"), "versión config");
+        check(Config.VERSION_NAME.equals("1.6.0"), "versión config");
+        check(Config.LEGAL_URL.endsWith("/blob/main/LICENSE"), "legal url");
+
+        // Appearance: fondo siempre pastel, blanco/negro/sistema
+        check(Appearance.normalizeFondo(null).equals("blanco"), "fondo null blanco");
+        check(Appearance.normalizeFondo("basura").equals("blanco"), "fondo basura blanco");
+        check(Appearance.normalizeFondo(" NEGRO ").equals("negro"), "fondo negro normaliza");
+        check(Appearance.normalizeFondo("sistema").equals("sistema"), "fondo sistema");
+        check(!Appearance.isDark("blanco", true), "blanco nunca oscuro");
+        check(Appearance.isDark("negro", false), "negro siempre oscuro");
+        check(Appearance.isDark("sistema", true), "sistema noche oscuro");
+        check(!Appearance.isDark("sistema", false), "sistema día claro");
+        check(!Appearance.isDark(null, true), "fondo defecto claro");
+        check(Appearance.normalizeColumns(2) == 2, "columnas 2");
+        check(Appearance.normalizeColumns(3) == 3, "columnas 3");
+        check(Appearance.normalizeColumns(4) == 4, "columnas 4");
+        check(Appearance.normalizeColumns(1) == 2, "columnas mínimo 2");
+        check(Appearance.normalizeColumns(9) == 4, "columnas máximo 4");
+        check(Appearance.COLUMNS_DEFAULT == 2, "columnas defecto 2");
         check(Config.GITHUB_LATEST_RELEASE_API.contains("releases/latest"),
                 "api latest");
 

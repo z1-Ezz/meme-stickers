@@ -8,6 +8,7 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.res.Configuration;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -33,6 +34,9 @@ import android.os.Looper;
 import android.text.Editable;
 import android.text.InputFilter;
 import android.text.TextWatcher;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.UnderlineSpan;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.ViewConfiguration;
@@ -85,39 +89,151 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Pantalla única, diseño blanco pastel aprobado: cabecera con el
- * tablero en uso, filtros por día en una sola línea, rejilla de 2
- * columnas con pines grandes sin nombres y zona inferior fija (carga,
+ * Pantalla única, diseño pastel (fondo blanco/negro/sistema en
+ * Ajustes): cabecera con el tablero en uso, filtros por día en una
+ * sola línea, rejilla de 2-4 columnas y zona inferior fija (carga,
  * modo GIF, seleccionados y WhatsApp con flecha de exportación) que
  * nunca tapa la rejilla. En modo GIF hay barra para pegar enlaces y
  * carpeta animada separada.
  */
 public class MainActivity extends Activity {
-    // Paleta blanca pastel aprobada: nada oscuro ni colores vivos.
-    // Blanco pastel redondito (diseño v1.4.x que le gustaba a Z), con
-    // pulido sutil: bordes un pelín más definidos y texto algo más
-    // oscuro para leer mejor, sin pasar al gris serio de la v1.5.0.
-    private static final int COL_BG = 0xFFFFFFFF;
-    private static final int COL_SURFACE = 0xFFF7FBFD;
-    private static final int COL_SURFACE2 = 0xFFF2F7FB;
-    private static final int COL_BORDER = 0xFFDCE9F2;
-    private static final int COL_TEXT = 0xFF3D4A63;
-    private static final int COL_MUTED = 0xFF8A99B0;
-    private static final int COL_BLUE = 0xFFA8DCF7;
-    private static final int COL_BLUE_LIGHT = 0xFFD6F0FD;
-    private static final int COL_BLUE_TEXT = 0xFF2F6F96;
-    private static final int COL_PEACH = 0xFFFFE3B3;
-    private static final int COL_PEACH_BORDER = 0xFFFFD28A;
-    private static final int COL_PEACH_TEXT = 0xFFA86F14;
-    private static final int COL_LAV = 0xFFDDD6F7;
-    private static final int COL_LAV_TEXT = 0xFF5F549E;
-    private static final int COL_MINT = 0xFFCDEEDA;
-    private static final int COL_MINT_STRONG = 0xFFB9E8C9;
-    private static final int COL_MINT_TEXT = 0xFF1F7A44;
-    private static final int COL_MINT_TEXT2 = 0xFF1F7A44;
-    private static final int COL_PINK = 0xFFFFD6DD;
-    private static final int COL_PINK_TEXT = 0xFF8A2F42;
-    private static final int VERSION_CODE = 17;
+    // Paleta pastel siempre (v1.6.0): lo que se elige en Ajustes es
+    // solo el fondo —blanco, negro o el del sistema Android— y los
+    // tonos pastel se adaptan para leerse sobre negro. Por eso los
+    // COL_* ya no son final: applyPalette() los repinta y la UI se
+    // reconstruye. COL_CARD_TEXT es el texto sobre tarjetas pastel
+    // claras (ayuda, chips, insignias), oscuro en ambos fondos.
+    private static int COL_BG = 0xFFFFFFFF;
+    private static int COL_SURFACE = 0xFFF7FBFD;
+    private static int COL_SURFACE2 = 0xFFF2F7FB;
+    private static int COL_BORDER = 0xFFDCE9F2;
+    private static int COL_TEXT = 0xFF3D4A63;
+    private static int COL_MUTED = 0xFF8A99B0;
+    private static int COL_BLUE = 0xFFA8DCF7;
+    private static int COL_BLUE_LIGHT = 0xFFD6F0FD;
+    private static int COL_BLUE_TEXT = 0xFF2F6F96;
+    private static int COL_PEACH = 0xFFFFE3B3;
+    private static int COL_PEACH_BORDER = 0xFFFFD28A;
+    private static int COL_PEACH_TEXT = 0xFFA86F14;
+    private static int COL_LAV = 0xFFDDD6F7;
+    private static int COL_LAV_TEXT = 0xFF5F549E;
+    private static int COL_MINT = 0xFFCDEEDA;
+    private static int COL_MINT_STRONG = 0xFFB9E8C9;
+    private static int COL_MINT_TEXT = 0xFF1F7A44;
+    private static int COL_MINT_TEXT2 = 0xFF1F7A44;
+    private static int COL_PINK = 0xFFFFD6DD;
+    private static int COL_PINK_TEXT = 0xFF8A2F42;
+    private static final int COL_CARD_TEXT = 0xFF3D4A63;
+    /** ¿Fondo negro ahora mismo? (negro elegido o sistema en noche). */
+    private boolean darkBg = false;
+
+    /** Repinta la paleta pastel según el fondo elegido. */
+    private void applyPalette(boolean dark) {
+        darkBg = dark;
+        if (dark) {
+            COL_BG = 0xFF0F1115;
+            COL_SURFACE = 0xFF1B1F27;
+            COL_SURFACE2 = 0xFF232936;
+            COL_BORDER = 0xFF39435A;
+            COL_TEXT = 0xFFF2F5FA;
+            COL_MUTED = 0xFFA9B6CC;
+            COL_BLUE = 0xFFA8DCF7;
+            COL_BLUE_LIGHT = 0xFF2A4A63;
+            COL_BLUE_TEXT = 0xFFCDEFFF;
+            COL_PEACH = 0xFF6B5226;
+            COL_PEACH_BORDER = 0xFFFFD28A;
+            COL_PEACH_TEXT = 0xFFFFE3B3;
+            COL_LAV = 0xFFDDD6F7;
+            COL_LAV_TEXT = 0xFF5F549E;
+            COL_MINT = 0xFFCDEEDA;
+            COL_MINT_STRONG = 0xFFB9E8C9;
+            COL_MINT_TEXT = 0xFF1F7A44;
+            COL_MINT_TEXT2 = 0xFF1F7A44;
+            COL_PINK = 0xFF6E3542;
+            COL_PINK_TEXT = 0xFFFFD6DD;
+        } else {
+            COL_BG = 0xFFFFFFFF;
+            COL_SURFACE = 0xFFF7FBFD;
+            COL_SURFACE2 = 0xFFF2F7FB;
+            COL_BORDER = 0xFFDCE9F2;
+            COL_TEXT = 0xFF3D4A63;
+            COL_MUTED = 0xFF8A99B0;
+            COL_BLUE = 0xFFA8DCF7;
+            COL_BLUE_LIGHT = 0xFFD6F0FD;
+            COL_BLUE_TEXT = 0xFF2F6F96;
+            COL_PEACH = 0xFFFFE3B3;
+            COL_PEACH_BORDER = 0xFFFFD28A;
+            COL_PEACH_TEXT = 0xFFA86F14;
+            COL_LAV = 0xFFDDD6F7;
+            COL_LAV_TEXT = 0xFF5F549E;
+            COL_MINT = 0xFFCDEEDA;
+            COL_MINT_STRONG = 0xFFB9E8C9;
+            COL_MINT_TEXT = 0xFF1F7A44;
+            COL_MINT_TEXT2 = 0xFF1F7A44;
+            COL_PINK = 0xFFFFD6DD;
+            COL_PINK_TEXT = 0xFF8A2F42;
+        }
+    }
+
+    private String fondoPref() {
+        return Appearance.normalizeFondo(
+                getSharedPreferences("estado", MODE_PRIVATE)
+                        .getString("fondo", Appearance.FONDO_DEFAULT));
+    }
+
+    private boolean systemNight() {
+        int mode = getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK;
+        return mode == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    /** Columnas de la rejilla elegidas en Ajustes (2 por defecto). */
+    private int gridColumns() {
+        return Appearance.normalizeColumns(
+                getSharedPreferences("estado", MODE_PRIVATE)
+                        .getInt("grid_columns", Appearance.COLUMNS_DEFAULT));
+    }
+
+    /** Barras del sistema a juego con el fondo. */
+    private void applyWindowChrome() {
+        try {
+            getWindow().setStatusBarColor(COL_BG);
+            getWindow().setNavigationBarColor(COL_BG);
+            View decor = getWindow().getDecorView();
+            int flags = decor.getSystemUiVisibility();
+            if (darkBg) {
+                flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                flags &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            } else {
+                flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            }
+            decor.setSystemUiVisibility(flags);
+        } catch (Exception ignored) { }
+    }
+
+    /**
+     * Reconstruye la UI con la paleta/columnas actuales sin perder
+     * selección, modo, filtro ni textos escritos.
+     */
+    private void rebuildUi() {
+        if (nameInput != null) {
+            if (modeGif) nameGif = nameInput.getText().toString();
+            else nameStickers = nameInput.getText().toString();
+        }
+        String link = linkInput != null ? linkInput.getText().toString() : "";
+        chipBtns.clear();
+        helpBuilt = false;
+        applyPalette(Appearance.isDark(fondoPref(), systemNight()));
+        setContentView(buildUi());
+        applyWindowChrome();
+        applyWindowChrome();
+        nameInput.setText(modeGif ? nameGif : nameStickers);
+        if (linkInput != null) linkInput.setText(link);
+        updateAll();
+    }
+
+    private static final int VERSION_CODE = 18;
     private static final String REPORT_URL =
             "https://github.com/z1-Ezz/meme-stickers/issues/new";
 
@@ -246,6 +362,17 @@ public class MainActivity extends Activity {
         super.onNewIntent(intent);
         setIntent(intent);
         handleShareIntent(intent);
+    }
+
+    /** Fondo «sistema»: si Android cambia claro/oscuro, la app sigue. */
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        boolean dark = Appearance.isDark(fondoPref(), systemNight());
+        if (dark != darkBg) {
+            applyPalette(dark);
+            rebuildUi();
+        }
     }
 
     @Override
@@ -417,10 +544,10 @@ public class MainActivity extends Activity {
         pasteColumn.setVisibility(View.GONE);
         column.addView(pasteColumn);
 
-        // Rejilla de 2 columnas: pines grandes
+        // Rejilla: columnas elegidas en Ajustes (2 por defecto)
         FrameLayout gridWrap = new FrameLayout(this);
         grid = new GridView(this);
-        grid.setNumColumns(2);
+        grid.setNumColumns(gridColumns());
         grid.setHorizontalSpacing(dp(12));
         grid.setVerticalSpacing(dp(12));
         grid.setPadding(dp(16), dp(11), dp(16), dp(16));
@@ -832,8 +959,13 @@ public class MainActivity extends Activity {
             Button chip = chipBtns.get(i);
             boolean on = i == filter;
             int[] chipBg = {COL_BLUE, COL_PEACH, COL_LAV, COL_MINT};
-            int[] chipTx = {COL_BLUE_TEXT, COL_PEACH_TEXT,
-                    COL_LAV_TEXT, COL_MINT_TEXT};
+            // Texto oscuro sobre chips pastel en ambos fondos; en
+            // negro, melocotón/menta van oscurecidos y piden claro.
+            int[] chipTx = darkBg
+                    ? new int[]{COL_CARD_TEXT, COL_PEACH_TEXT,
+                            COL_LAV_TEXT, COL_MINT_TEXT}
+                    : new int[]{COL_BLUE_TEXT, COL_PEACH_TEXT,
+                            COL_LAV_TEXT, COL_MINT_TEXT};
             chip.setTextColor(chipTx[i]);
             chip.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
             chip.setBackground(rounded(chipBg[i], 99,
@@ -888,7 +1020,7 @@ public class MainActivity extends Activity {
                 emptyText.setText(!store.hasBoard()
                         ? "Aún no has elegido tablero.\n\nAbre ⋯ para pegar "
                                 + "el enlace de uno, iniciar sesión en "
-                                + "Pinterest o mirar el ejemplo."
+                                + "Pinterest o mirar la muestra."
                         : loading ? "Cargando pines…"
                         : pins.isEmpty() && localPins.isEmpty()
                                 ? "Todavía no hay pines cargados."
@@ -1242,7 +1374,7 @@ public class MainActivity extends Activity {
         showConnectScreen(msg);
     }
 
-    // ---------- Primera vez y ejemplo ----------
+    // ---------- Primera vez y muestra ----------
 
     private TextView dialogTitle(String text) {
         TextView t = new TextView(this);
@@ -1308,7 +1440,7 @@ public class MainActivity extends Activity {
      * Bienvenida de primera vez: nada viene precargado. Pegar el enlace
      * de un tablero público (con aviso del límite sin sesión) o iniciar
      * sesión con correo para elegir entre tus tableros. También se puede
-     * mirar el ejemplo o entrar a usar carpetas locales/GIF ya guardados.
+     * mirar la muestra o entrar a usar carpetas locales/GIF ya guardados.
      */
     private void showWelcome() {
         if (isFinishing()) return;
@@ -1412,7 +1544,7 @@ public class MainActivity extends Activity {
         loginCard.addView(login);
         layout.addView(loginCard);
 
-        Button example = dialogButton("Mira este ejemplo", COL_LAV, COL_LAV_TEXT);
+        Button example = dialogButton("👀  Muestra", COL_LAV, COL_LAV_TEXT);
         example.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 dialog.dismiss();
@@ -1482,31 +1614,24 @@ public class MainActivity extends Activity {
         layout.addView(dialogTitle("Novedades"));
         layout.addView(dialogBody("Esto ha cambiado en esta versión:"));
         String[] items = {
-            "Actualización desde GitHub: la app comprueba de vez en "
-                    + "cuando si hay versión nueva y te avisa; en la "
-                    + "barra lateral, «↻ Actualización» lo comprueba "
-                    + "al momento. Nada se instala solo.",
-            "Barra lateral agrupada y más limpia: tu contenido, "
-                    + "la app y extras, con parejas en una línea.",
-            "Apartado legal nuevo: Zticky no puede monetizarse ni "
-                    + "usarse con ánimo de lucro sin autorización de Z, "
-                    + "y desde esta versión su licencia es no comercial.",
-            "Vuelve el diseño blanco pastel de antes, con los botones "
-                    + "redonditos, un pelín más pulido.",
-            "«Tus tableros» ya no se queda sin cargar tras actualizar: "
-                    + "usa tu tablero en uso si hace falta y te dice si "
-                    + "la sesión caducó o Pinterest está limitando.",
-            "Nueva opción abajo en la barra lateral: compartir "
-                    + "Zticky por WhatsApp u otras apps con el enlace "
-                    + "de descarga en GitHub.",
-            "Nuevo «Modificar logo» en la barra lateral: elige un "
-                    + "sticker de tu tablero y queda como acceso "
-                    + "directo redondito en tu pantalla de inicio.",
-            "La Ayuda ya abre: ahora es una infografía paso a paso "
-                    + "de qué hace cada cosa.",
-            "Bienvenida la primera vez, cerrar sesión, ejemplo con "
-                    + "captura y reportar un problema, como en la "
-                    + "versión anterior."
+            "Barra lateral simple: solo accesos rápidos (tablero, "
+                    + "Pinterest, carpeta local, refrescar feed y "
+                    + "muestra) y abajo los globitos de Ayuda, "
+                    + "Compartir y Reportar, con el apartado legal "
+                    + "en pequeñito enlazado a GitHub.",
+            "Nueva rueda ⚙ de Ajustes arriba en la barra: fondo "
+                    + "blanco, negro o el del sistema de Android "
+                    + "(los tonos siguen siendo pastel), stickers "
+                    + "por pantalla (2, 3 o 4 columnas), modificar "
+                    + "logo, actualizar desde GitHub y la caché.",
+            "«Ejemplo» ahora se llama «Muestra».",
+            "Actualización desde GitHub como antes: aviso si hay "
+                    + "versión nueva y «↻ Actualizar» en Ajustes "
+                    + "para comprobarlo al momento. Nada se "
+                    + "instala solo.",
+            "Apartado legal: Zticky no puede monetizarse ni "
+                    + "usarse con ánimo de lucro sin autorización "
+                    + "de Z; licencia no comercial."
         };
         for (String item : items) {
             TextView t = new TextView(this);
@@ -1527,9 +1652,9 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Ejemplo de la barra lateral: captura de cómo se ve Zticky con
+     * Muestra de la barra lateral: captura de cómo se ve Zticky con
      * el tablero de memes de Z, su enlace y botón para probarlo. Es solo
-     * un ejemplo: no se carga nada hasta que el usuario lo pide.
+     * una muestra: no se carga nada hasta que el usuario lo pide.
      */
     private void showExample() {
         final Dialog dialog = new Dialog(this,
@@ -1541,9 +1666,9 @@ public class MainActivity extends Activity {
         layout.setPadding(dp(22), dp(26), dp(22), dp(24));
         scroll.addView(layout);
 
-        layout.addView(dialogTitle("Así funciona"));
+        layout.addView(dialogTitle("👀  Muestra"));
         layout.addView(dialogBody("Este es el tablero de memes de Z, como "
-                + "ejemplo de cómo se ve Zticky con un tablero cargado."));
+                + "muestra de cómo se ve Zticky con un tablero cargado."));
 
         // Captura de pantalla de la app con ese tablero cargado,
         // en un marco de móvil sutil. Sin interpretación gráfica.
@@ -1555,7 +1680,7 @@ public class MainActivity extends Activity {
         shot.setScaleType(ImageView.ScaleType.FIT_CENTER);
         shot.setAdjustViewBounds(true);
         shot.setContentDescription(
-                "Captura de Zticky con el tablero de ejemplo cargado");
+                "Captura de Zticky con el tablero de muestra cargado");
         shotFrame.addView(shot, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -1735,7 +1860,7 @@ public class MainActivity extends Activity {
         // Solo una ✕ gris, sin botón ni fondo: cancela y vuelve atrás.
         final TextView closeX = new TextView(this);
         closeX.setText("✕");
-        closeX.setTextColor(0xFF59636E);
+        closeX.setTextColor(COL_MUTED);
         closeX.setTextSize(22);
         closeX.setGravity(Gravity.CENTER);
         closeX.setPadding(dp(12), dp(6), dp(12), dp(6));
@@ -2699,6 +2824,7 @@ public class MainActivity extends Activity {
         overlay.addView(dim, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
         GradientDrawable drawerBg = new GradientDrawable();
         drawerBg.setColor(COL_BG);
         drawerBg.setCornerRadii(new float[]{0, 0, dp(28), dp(28), dp(28), dp(28), 0, 0});
@@ -2706,7 +2832,9 @@ public class MainActivity extends Activity {
         drawerPanel = new LinearLayout(this);
         drawerPanel.setOrientation(LinearLayout.VERTICAL);
         drawerPanel.setPadding(dp(14), dp(16), dp(14), dp(16));
-        scroll.addView(drawerPanel);
+        scroll.addView(drawerPanel, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                 dp(292), ViewGroup.LayoutParams.MATCH_PARENT);
         lp.gravity = Gravity.START;
@@ -2737,7 +2865,7 @@ public class MainActivity extends Activity {
                 highlighted ? COL_BLUE : COL_BORDER, listener);
     }
 
-    /** Igual, con colores propios (el ejemplo va en lavanda). */
+    /** Igual, con colores propios (la muestra va en lavanda). */
     private View drawerItem(String label, String right, int rightColor,
                             boolean highlighted, int bg, int border,
                             View.OnClickListener listener) {
@@ -2750,7 +2878,7 @@ public class MainActivity extends Activity {
                 18, 0, 0));
         TextView text = new TextView(this);
         text.setText(label);
-        text.setTextColor(COL_TEXT);
+        text.setTextColor(highlighted && darkBg ? COL_CARD_TEXT : COL_TEXT);
         text.setTextSize(15);
         item.addView(text, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -2769,18 +2897,6 @@ public class MainActivity extends Activity {
         lp.bottomMargin = dp(8);
         item.setLayoutParams(lp);
         return item;
-    }
-
-    /** Etiqueta de grupo de la barra: TU CONTENIDO / APP / EXTRAS. */
-    private View drawerGroupLabel(String text) {
-        TextView t = new TextView(this);
-        t.setText(text);
-        t.setTextColor(COL_MUTED);
-        t.setTextSize(10);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setLetterSpacing(0.08f);
-        t.setPadding(dp(6), dp(12), dp(6), dp(6));
-        return t;
     }
 
     /** Opción pequeña para ir en pareja en una línea. */
@@ -2817,23 +2933,86 @@ public class MainActivity extends Activity {
         return row;
     }
 
+    /** Globito pequeñito seleccionable de abajo (Ayuda/Compartir/Reportar). */
+    private View drawerGlob(String icon, String label, int bg, int fg,
+                            View.OnClickListener listener) {
+        LinearLayout glob = new LinearLayout(this);
+        glob.setOrientation(LinearLayout.VERTICAL);
+        glob.setGravity(Gravity.CENTER_HORIZONTAL);
+        TextView circle = new TextView(this);
+        circle.setText(icon);
+        circle.setTextColor(fg);
+        circle.setTextSize(16);
+        circle.setGravity(Gravity.CENTER);
+        circle.setBackground(rounded(bg, 99, 0, 0));
+        glob.addView(circle, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        TextView text = new TextView(this);
+        text.setText(label);
+        text.setTextColor(COL_TEXT);
+        text.setTextSize(10);
+        text.setTypeface(Typeface.DEFAULT_BOLD);
+        text.setGravity(Gravity.CENTER);
+        text.setPadding(0, dp(4), 0, 0);
+        glob.addView(text);
+        glob.setClickable(true);
+        glob.setContentDescription(label);
+        glob.setOnClickListener(listener);
+        return glob;
+    }
+
     /**
-     * Barra agrupada (mockup aprobado): TU CONTENIDO / APP / EXTRAS,
-     * parejas en una línea y píldora finita de actualización, sin
-     * perder ninguna función (refrescar, caché, carpetas con Quitar).
+     * Barra lateral simple (v1.6.0, mockup aprobado): arriba Zticky y
+     * la rueda ⚙ de Ajustes (con puntito si hay actualización), solo
+     * accesos rápidos, globitos Ayuda/Compartir/Reportar abajo y el
+     * legal en cursiva pequeñita enlazado a GitHub. Sin caché ni
+     * actualizar en la barra: viven en Ajustes, sin duplicados.
      */
     private void refreshDrawer() {
         if (drawerPanel == null) return;
         drawerPanel.removeAllViews();
+
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = new TextView(this);
-        title.setText("Z  " + Config.APP_NAME);
+        title.setText(Config.APP_NAME);
         title.setTextColor(COL_TEXT);
         title.setTextSize(19);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setPadding(dp(4), dp(2), dp(4), dp(6));
-        drawerPanel.addView(title);
+        top.addView(title, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        FrameLayout gearWrap = new FrameLayout(this);
+        TextView gear = new TextView(this);
+        gear.setText("⚙");
+        gear.setTextColor(COL_TEXT);
+        gear.setTextSize(17);
+        gear.setGravity(Gravity.CENTER);
+        gear.setBackground(rounded(COL_SURFACE2, 99, COL_BORDER, 1));
+        gearWrap.addView(gear, new FrameLayout.LayoutParams(dp(36), dp(36)));
+        if (updateAvailable()) {
+            View dot = new View(this);
+            dot.setBackground(rounded(COL_PEACH_BORDER, 99, COL_BG, 2));
+            FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(
+                    dp(12), dp(12));
+            dlp.gravity = Gravity.TOP | Gravity.END;
+            gearWrap.addView(dot, dlp);
+        }
+        gearWrap.setClickable(true);
+        gearWrap.setContentDescription("Ajustes");
+        gearWrap.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                closeDrawer();
+                showSettings();
+            }
+        });
+        top.addView(gearWrap);
+        LinearLayout.LayoutParams topLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        topLp.bottomMargin = dp(10);
+        drawerPanel.addView(top, topLp);
 
-        drawerPanel.addView(drawerGroupLabel("TU CONTENIDO"));
         drawerPanel.addView(drawerItem("📌  " + (store.hasBoard()
                         ? store.getBoard().displayName() : "Tu tablero"),
                 "›", COL_MUTED, true, new View.OnClickListener() {
@@ -2892,90 +3071,361 @@ public class MainActivity extends Activity {
             rlp.bottomMargin = dp(8);
             drawerPanel.addView(row, rlp);
         }
-
-        drawerPanel.addView(drawerGroupLabel("APP"));
         drawerPanel.addView(drawerPair(
-                drawerMini("👀 Ejemplo", COL_LAV, COL_LAV_TEXT,
-                        new View.OnClickListener() {
-                            @Override public void onClick(View v) {
-                                closeDrawer();
-                                showExample();
-                            }
-                        }),
-                drawerMini("❓ Ayuda", COL_SURFACE, COL_TEXT,
-                        new View.OnClickListener() {
-                            @Override public void onClick(View v) {
-                                closeDrawer();
-                                openHelp();
-                            }
-                        })));
-        drawerPanel.addView(drawerPair(
-                drawerMini("↻ Refrescar", COL_SURFACE, COL_TEXT,
+                drawerMini("↻ Refrescar feed", COL_SURFACE, COL_TEXT,
                         new View.OnClickListener() {
                             @Override public void onClick(View v) {
                                 closeDrawer();
                                 refreshBoard();
                             }
                         }),
-                drawerMini("🗑 Caché", COL_PINK, COL_PINK_TEXT,
+                drawerMini("👀 Muestra", COL_LAV, COL_LAV_TEXT,
                         new View.OnClickListener() {
                             @Override public void onClick(View v) {
                                 closeDrawer();
-                                showCacheScreen();
+                                showExample();
                             }
                         })));
-        drawerPanel.addView(drawerCacheHint());
-        drawerPanel.addView(updatePill());
 
-        drawerPanel.addView(drawerGroupLabel("EXTRAS"));
-        drawerPanel.addView(drawerPair(
-                drawerMini("🎨 Logo", COL_LAV, COL_LAV_TEXT,
-                        new View.OnClickListener() {
-                            @Override public void onClick(View v) {
-                                closeDrawer();
-                                showLogoPicker();
-                            }
-                        }),
-                drawerMini("↗ Compartir", COL_MINT, COL_MINT_TEXT,
-                        new View.OnClickListener() {
-                            @Override public void onClick(View v) {
-                                closeDrawer();
-                                showShareOptions();
-                            }
-                        })));
-        drawerPanel.addView(drawerItem("💬  Reportar un problema",
-                "›", COL_PEACH_TEXT, false, COL_PEACH, COL_PEACH_TEXT,
+        // Empuja globitos y legal al fondo de la barra.
+        View spacer = new View(this);
+        drawerPanel.addView(spacer, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        LinearLayout globs = new LinearLayout(this);
+        globs.setOrientation(LinearLayout.HORIZONTAL);
+        globs.setGravity(Gravity.CENTER);
+        globs.addView(drawerGlob("❓", "Ayuda", COL_BLUE_LIGHT, COL_BLUE_TEXT,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        closeDrawer();
+                        openHelp();
+                    }
+                }), new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        globs.addView(drawerGlob("↗", "Compartir", COL_MINT, COL_MINT_TEXT,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        closeDrawer();
+                        showShareOptions();
+                    }
+                }), new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        globs.addView(drawerGlob("💬", "Reportar", COL_PEACH, COL_PEACH_TEXT,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         closeDrawer();
                         openReport();
                     }
-                }));
-    }
+                }), new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        glp.topMargin = dp(14);
+        glp.bottomMargin = dp(12);
+        drawerPanel.addView(globs, glp);
 
-    /** Tamaño de caché en una línea pequeña bajo su pareja. */
-    private View drawerCacheHint() {
-        final TextView sub = new TextView(this);
-        final String auto = CachePolicy.autoSummary(
-                cachePeriodDays(), cacheLimitMb());
-        sub.setText("Caché: calculando tamaño…"
-                + (auto.isEmpty() ? "" : " · " + auto));
-        sub.setTextColor(COL_MUTED);
-        sub.setTextSize(11);
-        sub.setPadding(dp(10), 0, dp(10), dp(8));
-        work.execute(new Runnable() {
-            @Override public void run() {
-                final long size = cacheSizeBytes();
-                main.post(new Runnable() {
-                    @Override public void run() {
-                        sub.setText("Caché ocupa "
-                                + CachePolicy.formatBytes(size)
-                                + (auto.isEmpty() ? "" : " · " + auto));
-                    }
-                });
+        // Legal en cursiva muy pequeñita, hipervínculo al documento
+        // completo en GitHub.
+        TextView legal = new TextView(this);
+        String legalTitle = "Sobre Zticky · Apartado legal";
+        SpannableString legalText = new SpannableString(legalTitle
+                + "\nLicencia no comercial · sin ánimo de lucro · © Z");
+        legalText.setSpan(new UnderlineSpan(), 0, legalTitle.length(),
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        legal.setText(legalText);
+        legal.setTextColor(COL_MUTED);
+        legal.setTextSize(9);
+        legal.setTypeface(Typeface.DEFAULT, Typeface.ITALIC);
+        legal.setGravity(Gravity.CENTER);
+        legal.setLineSpacing(dp(2), 1f);
+        legal.setPadding(dp(6), dp(4), dp(6), dp(2));
+        legal.setClickable(true);
+        legal.setContentDescription("Apartado legal de Zticky en GitHub");
+        legal.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                closeDrawer();
+                openUrl(Config.LEGAL_URL);
             }
         });
-        return sub;
+        drawerPanel.addView(legal);
+    }
+
+    // ---------- Ajustes (rueda ⚙ de la barra) ----------
+
+    private TextView settingsLabel(String text) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextColor(COL_MUTED);
+        t.setTextSize(10);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setLetterSpacing(0.08f);
+        t.setPadding(dp(4), dp(14), dp(4), dp(6));
+        return t;
+    }
+
+    /** Fila de ajuste tocable: título, subtítulo y símbolo a la derecha. */
+    private View settingsRow(String title, String sub, String right,
+                             int rightBg, int rightFg,
+                             View.OnClickListener listener) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(14), dp(12), dp(14), dp(12));
+        row.setBackground(rounded(COL_SURFACE, 16, COL_BORDER, 1));
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView t = new TextView(this);
+        t.setText(title);
+        t.setTextColor(COL_TEXT);
+        t.setTextSize(14);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        texts.addView(t);
+        if (sub != null && !sub.isEmpty()) {
+            TextView st = new TextView(this);
+            st.setText(sub);
+            st.setTextColor(COL_MUTED);
+            st.setTextSize(11);
+            st.setPadding(0, dp(2), 0, 0);
+            texts.addView(st);
+        }
+        row.addView(texts, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (right != null && !right.isEmpty()) {
+            TextView r = new TextView(this);
+            r.setText(right);
+            r.setTextColor(rightFg);
+            r.setTextSize(12);
+            r.setTypeface(Typeface.DEFAULT_BOLD);
+            r.setGravity(Gravity.CENTER);
+            if (rightBg != 0) {
+                r.setBackground(rounded(rightBg, 99, 0, 0));
+                r.setPadding(dp(9), dp(3), dp(9), dp(3));
+            }
+            row.addView(r);
+        }
+        row.setClickable(true);
+        row.setOnClickListener(listener);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(8);
+        row.setLayoutParams(lp);
+        return row;
+    }
+
+    /**
+     * Ajustes: fondo (siempre pastel), stickers por pantalla,
+     * modificar logo, actualizar, caché completa y legal. Nada de
+     * Pinterest aquí: ya está en la barra, sin duplicados.
+     */
+    private void showSettings() {
+        if (isFinishing()) return;
+        final Dialog dialog = new Dialog(this,
+                android.R.style.Theme_Material_NoActionBar);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(COL_BG);
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(dp(20), dp(24), dp(20), dp(24));
+        scroll.addView(layout);
+
+        FrameLayout head = new FrameLayout(this);
+        TextView title = dialogTitle("⚙  Ajustes");
+        head.addView(title);
+        TextView closeX = new TextView(this);
+        closeX.setText("✕");
+        closeX.setTextColor(COL_MUTED);
+        closeX.setTextSize(16);
+        closeX.setGravity(Gravity.CENTER);
+        closeX.setBackground(rounded(COL_SURFACE2, 99, 0, 0));
+        closeX.setContentDescription("Cerrar ajustes");
+        closeX.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { dialog.dismiss(); }
+        });
+        FrameLayout.LayoutParams xlp = new FrameLayout.LayoutParams(dp(38), dp(38));
+        xlp.gravity = Gravity.TOP | Gravity.END;
+        head.addView(closeX, xlp);
+        layout.addView(head);
+
+        layout.addView(settingsLabel("FONDO · SIEMPRE PASTEL"));
+        LinearLayout fondos = new LinearLayout(this);
+        fondos.setOrientation(LinearLayout.HORIZONTAL);
+        String[][] fondoOpts = {
+                {Appearance.FONDO_BLANCO, "Blanco"},
+                {Appearance.FONDO_NEGRO, "Negro"},
+                {Appearance.FONDO_SISTEMA, "Sistema"}};
+        for (int i = 0; i < fondoOpts.length; i++) {
+            final String value = fondoOpts[i][0];
+            boolean on = value.equals(fondoPref());
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setGravity(Gravity.CENTER_HORIZONTAL);
+            card.setPadding(dp(6), dp(12), dp(6), dp(11));
+            card.setBackground(rounded(COL_SURFACE, 16,
+                    on ? COL_BLUE : COL_BORDER, on ? 2 : 1));
+            // Muestra: fondo elegido con la franja pastel encima.
+            FrameLayout swatch = new FrameLayout(this);
+            int swBg = Appearance.FONDO_NEGRO.equals(value) ? 0xFF141414
+                    : Appearance.FONDO_SISTEMA.equals(value)
+                            ? (darkBg ? 0xFF141414 : 0xFFFFFFFF)
+                            : 0xFFFFFFFF;
+            swatch.setBackground(rounded(swBg, 10, COL_BORDER, 1));
+            LinearLayout strip = new LinearLayout(this);
+            strip.setOrientation(LinearLayout.HORIZONTAL);
+            int[] stripCols = {COL_BLUE, COL_PINK, COL_MINT_STRONG};
+            for (int c : stripCols) {
+                View seg = new View(this);
+                seg.setBackgroundColor(c);
+                strip.addView(seg, new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+            }
+            FrameLayout.LayoutParams stripLp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(7));
+            stripLp.gravity = Gravity.BOTTOM;
+            stripLp.leftMargin = dp(5);
+            stripLp.rightMargin = dp(5);
+            stripLp.bottomMargin = dp(5);
+            swatch.addView(strip, stripLp);
+            card.addView(swatch, new LinearLayout.LayoutParams(dp(34), dp(34)));
+            TextView label = new TextView(this);
+            label.setText(fondoOpts[i][1]);
+            label.setTextColor(COL_TEXT);
+            label.setTextSize(12);
+            label.setTypeface(Typeface.DEFAULT_BOLD);
+            label.setGravity(Gravity.CENTER);
+            label.setPadding(0, dp(7), 0, 0);
+            card.addView(label);
+            card.setClickable(true);
+            card.setContentDescription("Fondo " + fondoOpts[i][1]);
+            card.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    getSharedPreferences("estado", MODE_PRIVATE).edit()
+                            .putString("fondo", value).apply();
+                    applyPalette(Appearance.isDark(value, systemNight()));
+                    dialog.dismiss();
+                    rebuildUi();
+                    showSettings();
+                }
+            });
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) clp.leftMargin = dp(8);
+            fondos.addView(card, clp);
+        }
+        layout.addView(fondos);
+        TextView fondoNote = new TextView(this);
+        fondoNote.setText("Los tonos son siempre pastel; solo cambia el "
+                + "fondo. «Sistema» sigue el modo claro/oscuro de Android.");
+        fondoNote.setTextColor(COL_MUTED);
+        fondoNote.setTextSize(11);
+        fondoNote.setPadding(dp(4), dp(7), dp(4), 0);
+        layout.addView(fondoNote);
+
+        layout.addView(settingsLabel("INTERFAZ"));
+        LinearLayout colsRow = new LinearLayout(this);
+        colsRow.setOrientation(LinearLayout.HORIZONTAL);
+        colsRow.setGravity(Gravity.CENTER_VERTICAL);
+        colsRow.setPadding(dp(14), dp(12), dp(14), dp(12));
+        colsRow.setBackground(rounded(COL_SURFACE, 16, COL_BORDER, 1));
+        LinearLayout colsTexts = new LinearLayout(this);
+        colsTexts.setOrientation(LinearLayout.VERTICAL);
+        TextView colsTitle = new TextView(this);
+        colsTitle.setText("Stickers por pantalla");
+        colsTitle.setTextColor(COL_TEXT);
+        colsTitle.setTextSize(14);
+        colsTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        colsTexts.addView(colsTitle);
+        TextView colsSub = new TextView(this);
+        colsSub.setText("Columnas de la rejilla");
+        colsSub.setTextColor(COL_MUTED);
+        colsSub.setTextSize(11);
+        colsSub.setPadding(0, dp(2), 0, 0);
+        colsTexts.addView(colsSub);
+        colsRow.addView(colsTexts, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout seg = new LinearLayout(this);
+        seg.setOrientation(LinearLayout.HORIZONTAL);
+        seg.setBackground(rounded(COL_SURFACE2, 99, 0, 0));
+        seg.setPadding(dp(3), dp(3), dp(3), dp(3));
+        for (int n = Appearance.COLUMNS_MIN; n <= Appearance.COLUMNS_MAX; n++) {
+            final int cols = n;
+            boolean on = gridColumns() == n;
+            TextView opt = new TextView(this);
+            opt.setText(String.valueOf(n));
+            opt.setTextColor(on ? COL_BLUE_TEXT : COL_MUTED);
+            opt.setTextSize(13);
+            opt.setTypeface(Typeface.DEFAULT_BOLD);
+            opt.setGravity(Gravity.CENTER);
+            opt.setPadding(dp(13), dp(6), dp(13), dp(6));
+            if (on) opt.setBackground(rounded(COL_BLUE, 99, 0, 0));
+            if (on && darkBg) opt.setTextColor(COL_CARD_TEXT);
+            opt.setClickable(true);
+            opt.setContentDescription(n + " columnas");
+            opt.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    getSharedPreferences("estado", MODE_PRIVATE).edit()
+                            .putInt("grid_columns", cols).apply();
+                    if (grid != null) {
+                        grid.setNumColumns(cols);
+                        updateAll();
+                    }
+                    dialog.dismiss();
+                    showSettings();
+                }
+            });
+            seg.addView(opt);
+        }
+        colsRow.addView(seg);
+        LinearLayout.LayoutParams colsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        colsLp.bottomMargin = dp(8);
+        layout.addView(colsRow, colsLp);
+
+        layout.addView(settingsRow("🎨  Modificar logo",
+                "Acceso directo con un sticker en redondo", "›", 0, COL_MUTED,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        dialog.dismiss();
+                        showLogoPicker();
+                    }
+                }));
+
+        layout.addView(settingsLabel("APP"));
+        layout.addView(settingsRow("↻  Actualizar",
+                "Buscar en GitHub · estás en v" + Config.VERSION_NAME,
+                updateAvailable() ? "nueva " + knownRelease.tag : "›",
+                updateAvailable() ? COL_PEACH_BORDER : 0,
+                updateAvailable() ? 0xFF7A4D00 : COL_MUTED,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        dialog.dismiss();
+                        checkUpdateManually();
+                    }
+                }));
+        layout.addView(settingsRow("🗑  Caché",
+                "Tamaño, limpiar ahora y borrado automático", "›", 0, COL_MUTED,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        dialog.dismiss();
+                        showCacheScreen();
+                    }
+                }));
+
+        layout.addView(settingsLabel("LEGAL"));
+        layout.addView(settingsRow("Documento legal completo",
+                "Licencia no comercial, en GitHub", "↗", 0, COL_MUTED,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        dialog.dismiss();
+                        openUrl(Config.LEGAL_URL);
+                    }
+                }));
+
+        dialog.setContentView(scroll);
+        dialog.show();
     }
 
     // ---------- Actualización vía GitHub Releases ----------
@@ -2987,33 +3437,6 @@ public class MainActivity extends Activity {
     private boolean updateAvailable() {
         return knownRelease != null && UpdateCheck.isNewer(
                 Config.VERSION_NAME, knownRelease.tag);
-    }
-
-    /** Píldora finita «↻ Actualización», con «nueva» si la hay. */
-    private View updatePill() {
-        TextView t = new TextView(this);
-        t.setText(updateAvailable()
-                ? "↻  Actualización   ·   nueva " + knownRelease.tag
-                : "↻  Actualización");
-        t.setTextColor(COL_BLUE_TEXT);
-        t.setTextSize(12);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setGravity(Gravity.CENTER);
-        t.setPadding(dp(10), dp(7), dp(10), dp(7));
-        t.setBackground(rounded(COL_BLUE_LIGHT, 99, 0, 0));
-        t.setClickable(true);
-        t.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                closeDrawer();
-                checkUpdateManually();
-            }
-        });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(4);
-        t.setLayoutParams(lp);
-        return t;
     }
 
     private void loadKnownRelease() {
@@ -3055,7 +3478,7 @@ public class MainActivity extends Activity {
         showUpdatePopup();
     }
 
-    /** Comprobación manual desde la barra, con feedback siempre. */
+    /** Comprobación manual desde Ajustes, con feedback siempre. */
     private void checkUpdateManually() {
         if (checkingUpdate) {
             toast("Buscando actualización…");
@@ -3844,13 +4267,14 @@ public class MainActivity extends Activity {
         texts.setPadding(dp(12), 0, 0, 0);
         TextView head = new TextView(this);
         head.setText(title);
-        head.setTextColor(COL_TEXT);
+        head.setTextColor(COL_CARD_TEXT);
         head.setTextSize(15);
         head.setTypeface(Typeface.DEFAULT_BOLD);
         texts.addView(head);
         TextView text = new TextView(this);
         text.setText(body);
-        text.setTextColor(COL_TEXT);
+        text.setTextColor(darkBg && (bg == COL_PEACH || bg == COL_PINK)
+                ? COL_TEXT : COL_CARD_TEXT);
         text.setTextSize(13);
         text.setLineSpacing(dp(2), 1f);
         text.setPadding(0, dp(3), 0, 0);
@@ -3934,12 +4358,13 @@ public class MainActivity extends Activity {
                                 + "como stickers «local» y sus GIF/vídeos al modo GIF. "
                                 + "Solo se concede permiso a esa carpeta."},
                 {"7", "🗑  Caché bajo control",
-                        "En ⋯ ves cuánto ocupan pines e imágenes guardados. "
-                                + "Borra ahora o programa el borrado cada 7/30/90 "
-                                + "días o al llegar a 100 MB–2 GB. No toca tu "
-                                + "tablero, sesión, carpetas ni exportados."},
-                {"8", "👀  Mira este ejemplo",
-                        "En ⋯, un tablero de memes de ejemplo con captura de "
+                        "En ⚙ Ajustes ves cuánto ocupan pines e imágenes "
+                                + "guardados. Borra ahora o programa el borrado "
+                                + "cada 7/30/90 días o al llegar a 100 MB–2 GB. "
+                                + "No toca tu tablero, sesión, carpetas ni "
+                                + "exportados."},
+                {"8", "👀  Muestra",
+                        "En ⋯, un tablero de memes de muestra con captura de "
                                 + "cómo se ve la app cargada. Solo se usa si tocas "
                                 + "«Probar con este tablero»; nunca viene precargado."},
                 {"9", "🔐  Tu sesión de Pinterest",
@@ -3947,20 +4372,25 @@ public class MainActivity extends Activity {
                                 + "ver tus tableros o cerrar sesión (con confirmación; "
                                 + "se conservan tablero, caché y exportados)."},
                 {"10", "🎨  Modificar logo",
-                        "En ⋯ elige un sticker y se crea un acceso directo en "
+                        "En ⚙ Ajustes elige un sticker y se crea un acceso "
+                                + "directo en "
                                 + "tu pantalla de inicio, redondo y centrado. El "
                                 + "logo de Zticky se queda en el cajón de apps."},
-                {"11", "↻  Actualización desde GitHub",
-                        "La app comprueba de vez en cuando la última "
-                                + "versión en GitHub y te avisa si hay una "
-                                + "nueva. En ⋯, la píldora «↻ Actualización» "
-                                + "lo comprueba al momento. Descargas e "
-                                + "instalas encima sin perder datos; nada se "
+                {"11", "⚙  Ajustes y actualización",
+                        "La rueda ⚙ de la barra abre Ajustes: fondo blanco, "
+                                + "negro o el del sistema (siempre pastel), "
+                                + "stickers por pantalla, logo, caché y "
+                                + "«↻ Actualizar». La app comprueba GitHub de "
+                                + "vez en cuando y te avisa si hay versión "
+                                + "nueva (puntito en la rueda); descargas e "
+                                + "instalas encima sin perder datos, nada se "
                                 + "instala solo y no pasa por Google Play."},
-                {"12", "↗  Compartir y opinar",
-                        "Abajo en ⋯: comparte Zticky por WhatsApp u otras "
-                                + "redes con el enlace de descarga, o reporta un "
-                                + "problema y da tu opinión en GitHub."},
+                {"12", "↗  Compartir, opinar y legal",
+                        "Abajo en ⋯, los globitos: Ayuda, Compartir Zticky "
+                                + "por WhatsApp u otras redes con el enlace de "
+                                + "descarga, y Reportar un problema en GitHub. "
+                                + "Debajo, en pequeñito, el apartado legal "
+                                + "completo enlazado a GitHub."},
         };
         int[] bgs = {COL_BLUE_LIGHT, COL_PEACH, COL_LAV, COL_MINT, COL_PINK};
         int[] fgs = {COL_BLUE_TEXT, COL_PEACH_TEXT, COL_LAV_TEXT,
@@ -4273,7 +4703,7 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView closeX = new TextView(this);
         closeX.setText("✕");
-        closeX.setTextColor(0xFF59636E);
+        closeX.setTextColor(COL_MUTED);
         closeX.setTextSize(22);
         closeX.setGravity(Gravity.CENTER);
         closeX.setPadding(dp(12), dp(6), dp(12), dp(6));
@@ -5134,7 +5564,7 @@ public class MainActivity extends Activity {
             addView(tick, tlp);
 
             date = new TextView(ctx);
-            date.setTextColor(COL_TEXT);
+            date.setTextColor(COL_CARD_TEXT);
             date.setTextSize(10);
             date.setTypeface(Typeface.DEFAULT_BOLD);
             date.setPadding(dp(6), dp(2), dp(6), dp(2));
@@ -5148,7 +5578,7 @@ public class MainActivity extends Activity {
 
             play = new TextView(ctx);
             play.setText("▶ GIF");
-            play.setTextColor(COL_TEXT);
+            play.setTextColor(COL_CARD_TEXT);
             play.setTextSize(10);
             play.setTypeface(Typeface.DEFAULT_BOLD);
             play.setPadding(dp(7), dp(2), dp(7), dp(2));
