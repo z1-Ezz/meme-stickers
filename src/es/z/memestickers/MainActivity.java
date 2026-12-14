@@ -32,12 +32,14 @@ import android.text.InputFilter;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.view.ViewConfiguration;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.webkit.CookieManager;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebViewClient;
 import android.widget.BaseAdapter;
 import android.widget.Button;
@@ -154,6 +156,8 @@ public class MainActivity extends Activity {
     private LinearLayout drawerPanel;
     private FrameLayout helpOverlay;
     private volatile boolean refreshing = false;
+    private float pullDownX, pullDownY;
+    private boolean pullArmed = false, pulling = false;
 
     private volatile boolean loading = false;
     private volatile boolean loadingAll = false;
@@ -229,15 +233,15 @@ public class MainActivity extends Activity {
         root.addView(column, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Cabecera: botón + a la izquierda (como hasta ahora) y tablero en uso
+        // Cabecera: globito ⋯ a la izquierda y tablero en uso
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(dp(14), dp(12), dp(14), dp(8));
         TextView plusBtn = new TextView(this);
-        plusBtn.setText("+");
+        plusBtn.setText("⋯");
         plusBtn.setTextColor(COL_BLUE_TEXT);
-        plusBtn.setTextSize(24);
+        plusBtn.setTextSize(20);
         plusBtn.setTypeface(Typeface.DEFAULT_BOLD);
         plusBtn.setGravity(Gravity.CENTER);
         plusBtn.setBackground(rounded(COL_BLUE, 99, 0, 0));
@@ -366,7 +370,9 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER));
         refreshIndicator = new TextView(this);
-        refreshIndicator.setTextColor(COL_MINT_TEXT2);
+        refreshIndicator.setTextColor(COL_MINT_TEXT);
+        refreshIndicator.setTypeface(Typeface.DEFAULT_BOLD);
+        refreshIndicator.setBackground(rounded(COL_MINT, 99, 0, 0));
         refreshIndicator.setTextSize(12);
         refreshIndicator.setGravity(Gravity.CENTER);
         refreshIndicator.setPadding(dp(8), dp(6), dp(8), dp(2));
@@ -374,7 +380,6 @@ public class MainActivity extends Activity {
         column.addView(refreshIndicator);
         column.addView(gridWrap, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        installPullToRefresh();
 
         // Zona inferior fija reservada: nunca tapa la rejilla
         LinearLayout bottomZone = new LinearLayout(this);
@@ -1066,10 +1071,14 @@ public class MainActivity extends Activity {
      * tecnicismos. La nota opcional explica un corte o sesión caducada.
      */
     private void showConnectScreen(String note) {
+        showConnectScreen(note, false);
+    }
+
+    private void showConnectScreen(String note, boolean force) {
         // Con sesión y sin aviso de corte, directo a tus tableros. Con
         // aviso (sesión caducada/corte) se muestra Conectar aunque quede
         // la cookie vieja, para poder volver a entrar.
-        if (isLoggedIn() && (note == null || note.trim().isEmpty())) {
+        if (!force && isLoggedIn() && (note == null || note.trim().isEmpty())) {
             showBoards();
             return;
         }
@@ -1166,25 +1175,33 @@ public class MainActivity extends Activity {
 
     private void openLogin() {
         final Dialog dialog = new Dialog(this, android.R.style.Theme_Material_NoActionBar);
+        dialog.setCanceledOnTouchOutside(false);
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setBackgroundColor(COL_BG);
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(14), dp(10), dp(10), dp(10));
+        bar.setPadding(dp(16), dp(10), dp(8), dp(10));
         TextView title = new TextView(this);
-        title.setText("Conectar Pinterest");
+        title.setText("Iniciar sesión en Pinterest");
         title.setTextColor(COL_TEXT);
         title.setTextSize(16);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         bar.addView(title, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        // Salida manual discreta: el camino feliz detecta la sesión solo.
-        Button done = smallButton("Ya he entrado", false);
-        bar.addView(done);
+        // Solo una ✕ gris, sin botón ni fondo: cancela y vuelve atrás.
+        final TextView closeX = new TextView(this);
+        closeX.setText("✕");
+        closeX.setTextColor(0xFF59636E);
+        closeX.setTextSize(22);
+        closeX.setGravity(Gravity.CENTER);
+        closeX.setPadding(dp(12), dp(6), dp(12), dp(6));
+        closeX.setContentDescription("Cancelar inicio de sesión");
+        bar.addView(closeX);
         layout.addView(bar);
 
+        final FrameLayout webWrap = new FrameLayout(this);
         final WebView web = new WebView(this);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -1193,54 +1210,240 @@ public class MainActivity extends Activity {
         CookieManager cm = CookieManager.getInstance();
         cm.setAcceptCookie(true);
         cm.setAcceptThirdPartyCookies(web, true);
+        webWrap.addView(web, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Capa de estado sobre el WebView: verificando / no se pudo.
+        final LinearLayout status = new LinearLayout(this);
+        status.setOrientation(LinearLayout.VERTICAL);
+        status.setGravity(Gravity.CENTER);
+        status.setBackgroundColor(COL_BG);
+        status.setPadding(dp(28), dp(28), dp(28), dp(28));
+        status.setVisibility(View.GONE);
+        final ProgressBar spinner = new ProgressBar(this);
+        status.addView(spinner);
+        final TextView statusTitle = new TextView(this);
+        statusTitle.setTextColor(COL_TEXT);
+        statusTitle.setTextSize(17);
+        statusTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        statusTitle.setGravity(Gravity.CENTER);
+        statusTitle.setPadding(0, dp(16), 0, dp(8));
+        status.addView(statusTitle);
+        final TextView statusBody = new TextView(this);
+        statusBody.setTextColor(COL_MUTED);
+        statusBody.setTextSize(14);
+        statusBody.setGravity(Gravity.CENTER);
+        statusBody.setLineSpacing(dp(3), 1f);
+        status.addView(statusBody);
+        final Button retryBtn = new Button(this);
+        retryBtn.setText("Reintentar");
+        retryBtn.setAllCaps(false);
+        retryBtn.setTextColor(COL_BLUE_TEXT);
+        retryBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        retryBtn.setBackground(rounded(COL_BLUE, 99, 0, 0));
+        retryBtn.setPadding(dp(22), dp(12), dp(22), dp(12));
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        rlp.topMargin = dp(20);
+        status.addView(retryBtn, rlp);
+        final Button cancelBtn = new Button(this);
+        cancelBtn.setText("Cancelar");
+        cancelBtn.setAllCaps(false);
+        cancelBtn.setTextColor(COL_MUTED);
+        cancelBtn.setBackground(rounded(COL_SURFACE2, 99, COL_BORDER, 1));
+        cancelBtn.setPadding(dp(22), dp(12), dp(22), dp(12));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.topMargin = dp(10);
+        status.addView(cancelBtn, clp);
+        webWrap.addView(status, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        layout.addView(webWrap, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
         final boolean[] finished = {false};
-        final Runnable finish = new Runnable() {
+        final boolean[] verifying = {false};
+        final boolean[] visitedLogin = {false};
+        final boolean[] leftLogin = {false};
+        final long[] blankSince = {0L};
+
+        final Runnable cancel = new Runnable() {
             @Override public void run() {
                 if (finished[0]) return;
                 finished[0] = true;
-                CookieManager.getInstance().flush();
                 dialog.dismiss();
-                int pending = pendingAfterLogin;
-                pendingAfterLogin = 0;
-                if (!isLoggedIn()) {
-                    toast("No detecto la sesión todavía. Si ya entraste, "
-                            + "espera un momento y reinténtalo.");
-                    showConnectScreen(null);
-                } else if (pending == 1 || pending == 2) {
-                    // Reintentar la carga pedida desde el principio de la
-                    // paginación; lo ya cargado se deduplica.
-                    store.setBookmark("");
-                    store.setReachedEnd(false);
-                    loadMore(pending == 2);
-                } else if (pending == 4) {
-                    refreshBoard();
-                } else {
-                    // Camino feliz: recién conectado, directo a tus tableros.
-                    toast("Sesión de Pinterest conectada");
-                    showBoards();
-                }
+                // Volver al paso anterior, aunque quede cookie vieja.
+                showConnectScreen(null, true);
             }
         };
-        done.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { finish.run(); }
+        closeX.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { cancel.run(); }
         });
-        web.setWebViewClient(new WebViewClient() {
-            @Override
-            public void onPageFinished(WebView view, String url) {
-                if (url != null && url.contains("pinterest.")
-                        && !url.contains("/login") && isLoggedIn()) {
-                    finish.run();
+        cancelBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { cancel.run(); }
+        });
+        dialog.setOnCancelListener(new DialogInterface.OnCancelListener() {
+            @Override public void onCancel(DialogInterface d) {
+                if (!finished[0]) {
+                    finished[0] = true;
+                    showConnectScreen(null, true);
                 }
             }
         });
-        layout.addView(web, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        final Runnable verify = new Runnable() {
+            @Override public void run() {
+                if (finished[0] || verifying[0]) return;
+                verifying[0] = true;
+                spinner.setVisibility(View.VISIBLE);
+                retryBtn.setVisibility(View.GONE);
+                cancelBtn.setVisibility(View.GONE);
+                statusTitle.setText("Verificando tu sesión…");
+                statusBody.setText("Comprobando si Pinterest te ha dejado entrar.");
+                status.setVisibility(View.VISIBLE);
+                new Thread(new Runnable() {
+                    @Override public void run() {
+                        int result = PinterestClient.SESSION_RETRY;
+                        // Hasta ~18 s: las cookies pueden tardar en
+                        // asentarse tras el envío del formulario.
+                        for (int i = 0; i < 15 && !finished[0]; i++) {
+                            try { CookieManager.getInstance().flush(); }
+                            catch (Exception ignored) { }
+                            result = client.verifySession();
+                            if (result == PinterestClient.SESSION_OK
+                                    || result == PinterestClient.SESSION_CUT) break;
+                            try { Thread.sleep(1200); }
+                            catch (InterruptedException e) { break; }
+                        }
+                        final int resultF = result;
+                        main.post(new Runnable() {
+                            @Override public void run() {
+                                if (finished[0]) return;
+                                verifying[0] = false;
+                                if (resultF == PinterestClient.SESSION_OK
+                                        || resultF == PinterestClient.SESSION_CUT) {
+                                    finished[0] = true;
+                                    CookieManager.getInstance().flush();
+                                    dialog.dismiss();
+                                    // Popup dentro de la app para elegir
+                                    // tablero de esta sesión.
+                                    showBoards(true);
+                                } else {
+                                    spinner.setVisibility(View.GONE);
+                                    retryBtn.setVisibility(View.VISIBLE);
+                                    cancelBtn.setVisibility(View.VISIBLE);
+                                    statusTitle.setText(
+                                            "No se ha podido verificar la sesión");
+                                    statusBody.setText("Pinterest no confirma que "
+                                            + "hayas entrado. Puede pedirte "
+                                            + "verificación, haber cortado por "
+                                            + "anti-bot o que la sesión siga en "
+                                            + "otro dispositivo. Reinténtalo o "
+                                            + "cancela con la ✕.");
+                                    status.setVisibility(View.VISIBLE);
+                                }
+                            }
+                        });
+                    }
+                }).start();
+            }
+        };
+        retryBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                status.setVisibility(View.GONE);
+                visitedLogin[0] = false;
+                leftLogin[0] = false;
+                blankSince[0] = 0L;
+                web.loadUrl(Config.PINTEREST_LOGIN_URL);
+            }
+        });
+
+        // Vigilancia: cookies de sesión, salida del login, página en
+        // blanco o salto a la app de Pinterest disparan la verificación.
+        final Runnable poll = new Runnable() {
+            @Override public void run() {
+                if (finished[0]) return;
+                String url = web.getUrl();
+                boolean blank = url == null || url.isEmpty()
+                        || "about:blank".equals(url);
+                if (isLoggedIn()) {
+                    verify.run();
+                } else if (blank && visitedLogin[0]) {
+                    if (blankSince[0] == 0L) {
+                        blankSince[0] = System.currentTimeMillis();
+                    } else if (System.currentTimeMillis() - blankSince[0] > 4000) {
+                        verify.run();
+                    }
+                } else {
+                    blankSince[0] = 0L;
+                }
+                if (!finished[0]) main.postDelayed(this, 700);
+            }
+        };
+
+        web.setWebViewClient(new WebViewClient() {
+            private boolean isAuthPage(String url) {
+                if (url == null) return false;
+                return url.contains("/login") || url.contains("/signup")
+                        || url.contains("/password") || url.contains("/reset")
+                        || url.contains("/oauth") || url.contains("/auth/")
+                        || url.contains("accounts.google.");
+            }
+            private boolean handle(String url) {
+                if (url == null) return false;
+                if (!url.startsWith("http://") && !url.startsWith("https://")) {
+                    // Salto a la app de Pinterest u otro esquema: la
+                    // sesión puede haber quedado puesta; verificar.
+                    verify.run();
+                    return true;
+                }
+                return false;
+            }
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view,
+                    WebResourceRequest request) {
+                return handle(request.getUrl().toString());
+            }
+            @Override
+            @SuppressWarnings("deprecation")
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                return handle(url);
+            }
+            @Override
+            public void onPageStarted(WebView view, String url,
+                    android.graphics.Bitmap favicon) {
+                if (url != null && url.contains("pinterest.")) {
+                    if (isAuthPage(url)) {
+                        visitedLogin[0] = true;
+                    } else if (visitedLogin[0]) {
+                        leftLogin[0] = true;
+                    }
+                }
+            }
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                if (finished[0]) return;
+                if (isLoggedIn()) {
+                    verify.run();
+                } else if (leftLogin[0] && url != null
+                        && url.contains("pinterest.") && !isAuthPage(url)) {
+                    // Salió del login a una página de Pinterest (aunque
+                    // se quede en blanco): verificar si entró.
+                    verify.run();
+                }
+            }
+        });
         dialog.setContentView(layout);
         dialog.show();
         web.loadUrl(Config.PINTEREST_LOGIN_URL);
+        main.postDelayed(poll, 700);
     }
 
-    // ---------- Barra lateral (+), ayuda y refresco ----------
+    // ---------- Barra lateral (⋯), ayuda y refresco ----------
 
     private FrameLayout buildDrawerOverlay() {
         FrameLayout overlay = new FrameLayout(this);
@@ -1431,7 +1634,7 @@ public class MainActivity extends Activity {
         title.setPadding(0, 0, 0, dp(12));
         content.addView(title);
         String[][] sections = {
-                {"➕ Botón +",
+                {"⋯ Globito de tres puntitos",
                         "Abre la barra lateral con las opciones de la app: tu "
                                 + "tablero, Pinterest, carpeta local, refrescar y "
                                 + "esta ayuda."},
@@ -1447,7 +1650,8 @@ public class MainActivity extends Activity {
                         "Con un ✓ verde si tu sesión está conectada. Sin sesión, "
                                 + "tocarla abre «Conectar Pinterest»: un botón grande "
                                 + "para iniciar sesión dentro de la app y, al entrar, "
-                                + "saltas directo a tus tableros. Tu contraseña no "
+                                + "la app verifica la sesión y te muestra un popup "
+                                + "para elegir tablero. Tu contraseña no "
                                 + "se guarda: solo quedan las cookies de sesión en tu "
                                 + "móvil. También puedes usar un tablero público sin "
                                 + "entrar, pegando su enlace. Con sesión, tocarla "
@@ -1573,37 +1777,99 @@ public class MainActivity extends Activity {
         return overlay;
     }
 
-    /** Gesto de tirar hacia abajo estando arriba del todo en la rejilla. */
-    private void installPullToRefresh() {
-        grid.setOnTouchListener(new View.OnTouchListener() {
-            private float downY = -1f;
-            private boolean armed = false;
-
-            @Override
-            public boolean onTouch(View v, MotionEvent event) {
-                switch (event.getActionMasked()) {
-                    case MotionEvent.ACTION_DOWN:
-                        armed = !grid.canScrollVertically(-1);
-                        downY = event.getY();
-                        break;
-                    case MotionEvent.ACTION_MOVE:
-                        if (armed && !refreshing && !loading
-                                && event.getY() - downY > dp(90)) {
-                            armed = false;
-                            refreshBoard();
-                            return true;
-                        }
-                        break;
-                    case MotionEvent.ACTION_UP:
-                    case MotionEvent.ACTION_CANCEL:
-                        armed = false;
-                        break;
-                    default:
-                        break;
+    /**
+     * Tirar hacia abajo para actualizar, interceptado en dispatchTouchEvent.
+     * Antes el listener vivía en la GridView, pero las celdas consumen el
+     * toque y el gesto nunca llegaba a la rejilla: por eso no hacía nada.
+     * Aquí se observa el gesto antes que las vistas: si la rejilla está
+     * arriba del todo y el dedo baja más que el touch slop, se cancela el
+     * toque de la celda, la rejilla se desplaza con el dedo y al soltar
+     * pasado el umbral se refresca. Toques cortos = selección normal.
+     */
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        if (grid == null) return super.dispatchTouchEvent(event);
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN: {
+                pullArmed = false;
+                pulling = false;
+                boolean overlayOpen =
+                        (drawerOverlay != null && drawerOverlay.getVisibility() == View.VISIBLE)
+                        || (sheetOverlay != null && sheetOverlay.getVisibility() == View.VISIBLE)
+                        || (helpOverlay != null && helpOverlay.getVisibility() == View.VISIBLE);
+                if (!overlayOpen && !refreshing && !loading
+                        && !grid.canScrollVertically(-1)) {
+                    int[] loc = new int[2];
+                    grid.getLocationOnScreen(loc);
+                    float x = event.getRawX(), y = event.getRawY();
+                    if (x >= loc[0] && x <= loc[0] + grid.getWidth()
+                            && y >= loc[1] && y <= loc[1] + grid.getHeight()) {
+                        pullArmed = true;
+                        pullDownX = x;
+                        pullDownY = y;
+                    }
                 }
-                return false;
+                break;
             }
-        });
+            case MotionEvent.ACTION_MOVE: {
+                if (pulling) {
+                    updatePullVisual(event.getRawY() - pullDownY);
+                    return true;
+                }
+                if (pullArmed) {
+                    float dy = event.getRawY() - pullDownY;
+                    float dx = event.getRawX() - pullDownX;
+                    int slop = ViewConfiguration.get(this).getScaledTouchSlop();
+                    if (dy > slop && dy > Math.abs(dx)
+                            && !grid.canScrollVertically(-1)) {
+                        pulling = true;
+                        // Cancelar el toque que tenía la celda para que no
+                        // seleccione ni haga scroll al soltar.
+                        MotionEvent cancel = MotionEvent.obtain(event);
+                        cancel.setAction(MotionEvent.ACTION_CANCEL);
+                        super.dispatchTouchEvent(cancel);
+                        cancel.recycle();
+                        updatePullVisual(dy);
+                        return true;
+                    } else if (dy < -slop || Math.abs(dx) > slop) {
+                        pullArmed = false; // scroll normal o gesto lateral
+                    }
+                }
+                break;
+            }
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL: {
+                if (pulling) {
+                    float dy = event.getRawY() - pullDownY;
+                    boolean go = event.getActionMasked() == MotionEvent.ACTION_UP
+                            && dy >= dp(72);
+                    pulling = false;
+                    pullArmed = false;
+                    resetPullVisual();
+                    if (go) refreshBoard();
+                    return true;
+                }
+                pullArmed = false;
+                break;
+            }
+            default:
+                break;
+        }
+        return super.dispatchTouchEvent(event);
+    }
+
+    private void updatePullVisual(float dy) {
+        float offset = Math.max(0f, Math.min(dp(96), dy * 0.55f));
+        grid.setTranslationY(offset);
+        refreshIndicator.setText(dy >= dp(72)
+                ? "↓ Suelta para actualizar ↻"
+                : "↓ Tira para actualizar");
+        refreshIndicator.setVisibility(View.VISIBLE);
+    }
+
+    private void resetPullVisual() {
+        grid.animate().translationY(0f).setDuration(180).start();
+        if (!refreshing) refreshIndicator.setVisibility(View.GONE);
     }
 
     /** Recarga desde el tablero seleccionado y reescanea carpetas locales. */
@@ -1688,12 +1954,27 @@ public class MainActivity extends Activity {
 
     // ---------- Tus tableros ----------
 
+    /** Reanuda lo que se pidió antes de conectar (carga/refresco). */
+    private void resumePendingAfterLogin() {
+        int pending = pendingAfterLogin;
+        pendingAfterLogin = 0;
+        if (pending == 1 || pending == 2) {
+            store.setBookmark("");
+            store.setReachedEnd(false);
+            loadMore(pending == 2);
+        } else if (pending == 4) {
+            refreshBoard();
+        }
+    }
+
     /**
      * Pantalla «Tus tableros»: buscador, tarjetas con portada y el actual
      * marcado. Tocar otro lo sincroniza al momento. Abajo, pegar enlace
      * y cerrar sesión. Estados: cargando, error, vacío y sin sesión.
      */
-    private void showBoards() {
+    private void showBoards() { showBoards(false); }
+
+    private void showBoards(final boolean justLoggedIn) {
         if (!isLoggedIn()) {
             pendingAfterLogin = 3;
             showConnectScreen(null);
@@ -1704,13 +1985,40 @@ public class MainActivity extends Activity {
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setBackgroundColor(COL_BG);
         layout.setPadding(dp(16), dp(20), dp(16), dp(16));
+        if (justLoggedIn) {
+            TextView ok = new TextView(this);
+            ok.setText("✓ Sesión iniciada");
+            ok.setTextColor(COL_MINT_TEXT);
+            ok.setTextSize(13);
+            ok.setTypeface(Typeface.DEFAULT_BOLD);
+            ok.setBackground(rounded(COL_MINT, 99, 0, 0));
+            ok.setPadding(dp(12), dp(6), dp(12), dp(6));
+            LinearLayout.LayoutParams okLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            okLp.bottomMargin = dp(10);
+            layout.addView(ok, okLp);
+        }
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = new TextView(this);
-        title.setText("Tus tableros");
+        title.setText(justLoggedIn ? "Elige tu tablero" : "Tus tableros");
         title.setTextColor(COL_TEXT);
         title.setTextSize(21);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setPadding(dp(2), 0, 0, dp(12));
-        layout.addView(title);
+        titleRow.addView(title, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView closeX = new TextView(this);
+        closeX.setText("✕");
+        closeX.setTextColor(0xFF59636E);
+        closeX.setTextSize(22);
+        closeX.setGravity(Gravity.CENTER);
+        closeX.setPadding(dp(12), dp(6), dp(12), dp(6));
+        closeX.setContentDescription("Cerrar");
+        titleRow.addView(closeX);
+        layout.addView(titleRow);
 
         final EditText search = new EditText(this);
         search.setHint("⌕ Buscar tablero…");
@@ -1734,6 +2042,7 @@ public class MainActivity extends Activity {
 
         final List<BoardRef> allBoards = new ArrayList<>();
         final boolean[] loaded = {false};
+        final String[] loadError = {null};
 
         final Runnable render = new Runnable() {
             @Override public void run() {
@@ -1760,7 +2069,8 @@ public class MainActivity extends Activity {
                         allBoards, search.getText().toString());
                 if (shown.isEmpty()) {
                     TextView empty = new TextView(MainActivity.this);
-                    empty.setText(allBoards.isEmpty()
+                    empty.setText(loadError[0] != null ? loadError[0]
+                            : allBoards.isEmpty()
                             ? "Pinterest no ha devuelto ningún tablero. "
                                     + "Pega el enlace del tuyo abajo."
                             : "Ningún tablero coincide con esa búsqueda.");
@@ -1769,6 +2079,22 @@ public class MainActivity extends Activity {
                     empty.setLineSpacing(dp(3), 1f);
                     empty.setPadding(dp(6), dp(18), dp(6), dp(18));
                     list.addView(empty);
+                    if (loadError[0] != null) {
+                        Button retryBoards = new Button(MainActivity.this);
+                        retryBoards.setText("Reintentar");
+                        retryBoards.setAllCaps(false);
+                        retryBoards.setTextColor(COL_BLUE_TEXT);
+                        retryBoards.setTypeface(Typeface.DEFAULT_BOLD);
+                        retryBoards.setBackground(rounded(COL_BLUE, 99, 0, 0));
+                        retryBoards.setPadding(dp(22), dp(12), dp(22), dp(12));
+                        retryBoards.setOnClickListener(new View.OnClickListener() {
+                            @Override public void onClick(View v) {
+                                dialog.dismiss();
+                                showBoards(justLoggedIn);
+                            }
+                        });
+                        list.addView(retryBoards);
+                    }
                     return;
                 }
                 for (final BoardRef board : shown) {
@@ -1818,7 +2144,12 @@ public class MainActivity extends Activity {
                     row.setOnClickListener(new View.OnClickListener() {
                         @Override public void onClick(View v) {
                             dialog.dismiss();
-                            switchBoard(board);
+                            if (board.sameBoard(store.getBoard())) {
+                                resumePendingAfterLogin();
+                            } else {
+                                pendingAfterLogin = 0;
+                                switchBoard(board);
+                            }
                         }
                     });
                     LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
@@ -1879,6 +2210,17 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        closeX.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                dialog.dismiss();
+                resumePendingAfterLogin();
+            }
+        });
+        dialog.setOnCancelListener(new DialogInterface.OnCancelListener() {
+            @Override public void onCancel(DialogInterface d) {
+                resumePendingAfterLogin();
+            }
+        });
         dialog.setContentView(layout);
         dialog.show();
 
@@ -1900,6 +2242,19 @@ public class MainActivity extends Activity {
                     main.post(new Runnable() {
                         @Override public void run() {
                             if (!dialog.isShowing()) return;
+                            if (justLoggedIn) {
+                                // Sesión verificada pero la lista falla:
+                                // error dentro del popup, con reintentar
+                                // y pegar enlace abajo. No se cierra.
+                                loaded[0] = true;
+                                loadError[0] = "Sesión iniciada, pero no se ha "
+                                        + "podido cargar la lista de tableros "
+                                        + "(Pinterest puede estar cortando por "
+                                        + "anti-bot). Reintenta o pega el "
+                                        + "enlace de tu tablero abajo.";
+                                render.run();
+                                return;
+                            }
                             dialog.dismiss();
                             boolean authCut = e instanceof PinterestClient.HttpError
                                     && (((PinterestClient.HttpError) e).code == 401

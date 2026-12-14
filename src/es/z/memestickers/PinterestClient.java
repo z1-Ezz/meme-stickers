@@ -80,23 +80,59 @@ public class PinterestClient {
             int eq = t.indexOf('=');
             if (eq <= 0) continue;
             String name = t.substring(0, eq);
-            String value = t.substring(eq + 1).trim();
+            String value = t.substring(eq + 1).trim().replace("\"", "");
             if (value.isEmpty() || "0".equals(value) || "false".equalsIgnoreCase(value)) continue;
             if ("_auth".equals(name) || "__Secure-s_a".equals(name)) return true;
         }
         return false;
     }
 
+    /** Dominios donde Pinterest puede dejar las cookies de sesión. */
+    private static final String[] COOKIE_HOSTS = {
+            "www.pinterest.com", "es.pinterest.com",
+            "pinterest.com", "api.pinterest.com"};
+
     /** Cookies de sesión si hay login real; null si no (no enviar anónimas). */
     private static String sessionCookies() {
         try {
             CookieManager cm = CookieManager.getInstance();
-            for (String host : HOSTS) {
+            for (String host : COOKIE_HOSTS) {
                 String cookies = cm.getCookie("https://" + host + "/");
                 if (hasAuthSession(cookies)) return cookies;
             }
         } catch (Exception ignored) { }
         return null;
+    }
+
+    public static final int SESSION_OK = 1;
+    public static final int SESSION_NO = 0;
+    public static final int SESSION_CUT = 2; // cookies ok, Pinterest corta
+    public static final int SESSION_RETRY = -1;
+
+    /**
+     * Verifica de verdad la sesión tras el login en el WebView: exige
+     * cookies de autenticación y hace una petición ligera autenticada a
+     * la home. 200 sin página de login = sesión válida. 401 = no hay
+     * sesión. 403/429 con cookies de auth = sesión presente pero
+     * Pinterest corta por anti-bot (la lista de tableros lo confirmará).
+     * Llamar fuera del hilo principal.
+     */
+    public int verifySession() {
+        if (sessionCookies() == null) return SESSION_NO;
+        try {
+            String body = httpGetOnce(Config.PINTEREST_BASE_URL, false);
+            if (body != null && (body.contains("\"is_auth\":false")
+                    || body.contains("\"is_authenticated\":false"))) {
+                return SESSION_NO;
+            }
+            return SESSION_OK;
+        } catch (HttpError e) {
+            if (e.code == 401) return SESSION_NO;
+            if (e.code == 403 || e.code == 429) return SESSION_CUT;
+            return SESSION_RETRY;
+        } catch (Exception e) {
+            return SESSION_RETRY;
+        }
     }
 
     /** ¿Hay sesión de Pinterest conectada en el WebView de la app? */
@@ -108,7 +144,7 @@ public class PinterestClient {
     public static void logout() {
         try {
             CookieManager cm = CookieManager.getInstance();
-            for (String host : HOSTS) {
+            for (String host : COOKIE_HOSTS) {
                 String cookies = cm.getCookie("https://" + host + "/");
                 if (cookies == null) continue;
                 for (String part : cookies.split(";")) {

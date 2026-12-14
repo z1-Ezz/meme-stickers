@@ -4,7 +4,7 @@ package es.z.memestickers;
  * Personalización de la app en un solo sitio.
  *
  * Desde la v1.2.0 el tablero se elige dentro de la app (barra lateral
- * del botón +); estas constantes solo dan el tablero por defecto y la
+ * del globito ⋯); estas constantes solo dan el tablero por defecto y la
  * firma de los paquetes. La identidad pública es siempre «Z».
  */
 public final class Config {
