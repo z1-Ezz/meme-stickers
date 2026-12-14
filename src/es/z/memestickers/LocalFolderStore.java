@@ -27,8 +27,8 @@ public class LocalFolderStore {
 
     /** Un GIF/vídeo local pendiente de importar a la biblioteca GIF. */
     public static class LocalMedia {
-        public String uri = "";
-        public String name = "";
+        public String uri = I18n.t("");
+        public String name = I18n.t("");
         public long size = 0;
         public long lastModified = 0;
         public int kind = LocalFiles.KIND_OTHER;
@@ -39,8 +39,8 @@ public class LocalFolderStore {
     }
 
     public static class FolderScan {
-        public String treeUri = "";
-        public String name = "";
+        public String treeUri = I18n.t("");
+        public String name = I18n.t("");
         public final List<Pin> images = new ArrayList<>();
         public final List<LocalMedia> animated = new ArrayList<>();
         public boolean readable = true;
@@ -51,11 +51,11 @@ public class LocalFolderStore {
 
     public LocalFolderStore(Context ctx) {
         this.ctx = ctx.getApplicationContext();
-        this.prefs = ctx.getSharedPreferences("estado", Context.MODE_PRIVATE);
+        this.prefs = ctx.getSharedPreferences(I18n.t("estado"), Context.MODE_PRIVATE);
     }
 
     public List<String> folderUris() {
-        Set<String> set = prefs.getStringSet("local_folders", null);
+        Set<String> set = prefs.getStringSet(I18n.t("local_folders"), null);
         return set == null ? new ArrayList<String>() : new ArrayList<>(set);
     }
 
@@ -71,7 +71,7 @@ public class LocalFolderStore {
         } catch (Exception ignored) { }
         Set<String> set = new LinkedHashSet<>(folderUris());
         set.add(treeUri.toString());
-        prefs.edit().putStringSet("local_folders", set).apply();
+        prefs.edit().putStringSet(I18n.t("local_folders"), set).apply();
     }
 
     /** Quita la carpeta y libera su permiso persistente. */
@@ -82,25 +82,25 @@ public class LocalFolderStore {
         } catch (Exception ignored) { }
         Set<String> set = new LinkedHashSet<>(folderUris());
         set.remove(treeUri);
-        prefs.edit().putStringSet("local_folders", set)
+        prefs.edit().putStringSet(I18n.t("local_folders"), set)
                 .remove(countKey(treeUri)).apply();
     }
 
     private String countKey(String treeUri) {
-        return "local_count:" + treeUri.hashCode();
+        return I18n.t("local_count:") + treeUri.hashCode();
     }
 
     public void saveCounts(FolderScan scan) {
         prefs.edit().putString(countKey(scan.treeUri),
-                scan.name + "\n" + scan.images.size() + "\n" + scan.animated.size())
+                scan.name + I18n.t("\n") + scan.images.size() + I18n.t("\n") + scan.animated.size())
                 .apply();
     }
 
     /** «nombre · N imágenes · M GIF» guardado del último escaneo. */
 
     public String folderName(String treeUri) {
-        String raw = prefs.getString(countKey(treeUri), "");
-        if (raw != null && raw.contains("\n")) return raw.split("\n")[0];
+        String raw = prefs.getString(countKey(treeUri), I18n.t(""));
+        if (raw != null && raw.contains(I18n.t("\n"))) return raw.split(I18n.t("\n"))[0];
         return queryName(Uri.parse(treeUri));
     }
 
@@ -120,7 +120,7 @@ public class LocalFolderStore {
         finally {
             if (cursor != null) cursor.close();
         }
-        return "Carpeta local";
+        return I18n.t("Carpeta local");
     }
 
     /** Escanea una carpeta (llamar fuera del hilo UI). */
@@ -178,14 +178,14 @@ public class LocalFolderStore {
                         treeUri, docId);
                 if (kind == LocalFiles.KIND_IMAGE) {
                     Pin pin = new Pin();
-                    pin.id = "local:" + docUri.toString();
+                    pin.id = I18n.t("local:") + docUri.toString();
                     pin.localUri = docUri.toString();
                     pin.createdAt = modified;
                     scan.images.add(pin);
                 } else {
                     LocalMedia media = new LocalMedia();
                     media.uri = docUri.toString();
-                    media.name = name == null ? "" : name;
+                    media.name = name == null ? I18n.t("") : name;
                     media.size = size;
                     media.lastModified = modified;
                     media.kind = kind;

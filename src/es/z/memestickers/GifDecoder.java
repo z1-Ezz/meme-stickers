@@ -56,10 +56,10 @@ public final class GifDecoder {
                 info.durationMs += delayMs;
                 delayMs = 100;
             } else {
-                throw new IOException("Bloque GIF no válido: " + block);
+                throw new IOException(I18n.t("Bloque GIF no válido: ") + block);
             }
         }
-        if (info.frameCount == 0) throw new IOException("GIF sin frames");
+        if (info.frameCount == 0) throw new IOException(I18n.t("GIF sin frames"));
         return info;
     }
 
@@ -71,7 +71,7 @@ public final class GifDecoder {
         int w = info.width;
         int h = info.height;
         if (w <= 0 || h <= 0 || (long) w * h > 4096L * 4096L) {
-            throw new IOException("GIF demasiado grande");
+            throw new IOException(I18n.t("GIF demasiado grande"));
         }
         int[] canvas = new int[w * h];
         int[] previous = null;
@@ -106,7 +106,7 @@ public final class GifDecoder {
                     palette = r.readPalette(1 << ((packed & 0x07) + 1));
                 }
                 boolean interlaced = (packed & 0x40) != 0;
-                if (palette == null) throw new IOException("GIF sin paleta");
+                if (palette == null) throw new IOException(I18n.t("GIF sin paleta"));
                 if (disposal == 3) previous = canvas.clone();
                 byte[] indices = lzwDecode(r, iw * ih);
                 drawFrame(canvas, w, h, indices, iw, ih, left, top,
@@ -124,7 +124,7 @@ public final class GifDecoder {
                 disposal = 0;
                 transIndex = -1;
             } else {
-                throw new IOException("Bloque GIF no válido: " + block);
+                throw new IOException(I18n.t("Bloque GIF no válido: ") + block);
             }
         }
     }
@@ -167,7 +167,7 @@ public final class GifDecoder {
     private static byte[] lzwDecode(Reader r, int expected) throws IOException {
         int minCodeSize = r.u8();
         if (minCodeSize < 2 || minCodeSize > 8) {
-            throw new IOException("Tamaño LZW no válido");
+            throw new IOException(I18n.t("Tamaño LZW no válido"));
         }
         byte[] compressed = r.readSubBlocks();
         byte[] out = new byte[expected];
@@ -195,12 +195,12 @@ public final class GifDecoder {
             int inCode = code;
             int stackPos = 0;
             if (code >= nextCode) {
-                if (prevCode < 0) throw new IOException("LZW corrupto");
+                if (prevCode < 0) throw new IOException(I18n.t("LZW corrupto"));
                 stack[stackPos++] = (byte) firstChar;
                 code = prevCode;
             }
             while (code > clearCode) {
-                if (stackPos >= stack.length) throw new IOException("LZW corrupto");
+                if (stackPos >= stack.length) throw new IOException(I18n.t("LZW corrupto"));
                 stack[stackPos++] = suffix[code];
                 code = prefix[code];
             }
@@ -223,7 +223,7 @@ public final class GifDecoder {
     private static int[] readHeader(Reader r, Info info) throws IOException {
         byte[] sig = r.read(6);
         if (sig[0] != 'G' || sig[1] != 'I' || sig[2] != 'F') {
-            throw new IOException("No es un GIF");
+            throw new IOException(I18n.t("No es un GIF"));
         }
         info.width = r.u16le();
         info.height = r.u16le();
@@ -261,7 +261,7 @@ public final class GifDecoder {
         private int pos;
 
         Reader(byte[] data) {
-            if (data == null) throw new IllegalArgumentException("sin datos");
+            if (data == null) throw new IllegalArgumentException(I18n.t("sin datos"));
             this.data = data;
         }
 
@@ -273,19 +273,19 @@ public final class GifDecoder {
         int u16le() throws IOException {
             int lo = u8();
             int hi = u8();
-            if (lo < 0 || hi < 0) throw new IOException("GIF truncado");
+            if (lo < 0 || hi < 0) throw new IOException(I18n.t("GIF truncado"));
             return lo | (hi << 8);
         }
 
         byte[] read(int n) throws IOException {
-            if (pos + n > data.length) throw new IOException("GIF truncado");
+            if (pos + n > data.length) throw new IOException(I18n.t("GIF truncado"));
             byte[] out = Arrays.copyOfRange(data, pos, pos + n);
             pos += n;
             return out;
         }
 
         void skip(int n) throws IOException {
-            if (n < 0 || pos + n > data.length) throw new IOException("GIF truncado");
+            if (n < 0 || pos + n > data.length) throw new IOException(I18n.t("GIF truncado"));
             pos += n;
         }
 
@@ -293,7 +293,7 @@ public final class GifDecoder {
             int[] palette = new int[colors];
             for (int i = 0; i < colors; i++) {
                 int r = u8(), g = u8(), b = u8();
-                if (r < 0 || g < 0 || b < 0) throw new IOException("GIF truncado");
+                if (r < 0 || g < 0 || b < 0) throw new IOException(I18n.t("GIF truncado"));
                 palette[i] = (r << 16) | (g << 8) | b;
             }
             return palette;

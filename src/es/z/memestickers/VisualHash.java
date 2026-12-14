@@ -41,7 +41,7 @@ public final class VisualHash {
             sb.append(aspectPermille).append('.');
             for (int q : quadrants) {
                 String h = Integer.toHexString(q & 0xFF);
-                if (h.length() < 2) h = "0" + h;
+                if (h.length() < 2) h = I18n.t("0") + h;
                 sb.append(h);
             }
             return sb.toString();
@@ -50,7 +50,7 @@ public final class VisualHash {
         public static Fingerprint decode(String s) {
             try {
                 if (s == null) return null;
-                String[] parts = s.split("\\.");
+                String[] parts = s.split(I18n.t("\\."));
                 if (parts.length != 4 || parts[3].length() != 24) return null;
                 Fingerprint f = new Fingerprint();
                 f.dHash = Long.parseUnsignedLong(parts[0], 16);

@@ -22,8 +22,8 @@ public class ExportedStore {
     private final Set<String> ids = new HashSet<>();
 
     public ExportedStore(Context ctx) {
-        prefs = ctx.getSharedPreferences("exportados", Context.MODE_PRIVATE);
-        Set<String> saved = prefs.getStringSet("ids", null);
+        prefs = ctx.getSharedPreferences(I18n.t("exportados"), Context.MODE_PRIVATE);
+        Set<String> saved = prefs.getStringSet(I18n.t("ids"), null);
         if (saved != null) ids.addAll(saved);
     }
 
@@ -68,6 +68,6 @@ public class ExportedStore {
 
     private void save() {
         // Copia nueva: SharedPreferences no debe quedarse con el set vivo.
-        prefs.edit().putStringSet("ids", new HashSet<>(ids)).apply();
+        prefs.edit().putStringSet(I18n.t("ids"), new HashSet<>(ids)).apply();
     }
 }

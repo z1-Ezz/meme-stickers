@@ -34,7 +34,7 @@ public final class LinkParser {
     private LinkParser() { }
 
     public static final class Variant {
-        public String url = "";
+        public String url = I18n.t("");
         public long bitrate = 0;
         public int width = 0;
         public int height = 0;
@@ -57,7 +57,7 @@ public final class LinkParser {
         if (!m.find()) return null;
         String url = m.group();
         // Recorta puntuación final típica al pegar en una frase.
-        while (!url.isEmpty() && ".,;:!?)]".indexOf(url.charAt(url.length() - 1)) >= 0) {
+        while (!url.isEmpty() && I18n.t(".,;:!?)]").indexOf(url.charAt(url.length() - 1)) >= 0) {
             url = url.substring(0, url.length() - 1);
         }
         return url;
@@ -79,9 +79,9 @@ public final class LinkParser {
         if (q >= 0) path = path.substring(0, q);
         int hash = path.indexOf('#');
         if (hash >= 0) path = path.substring(0, hash);
-        if (path.endsWith(".gif")) return KIND_GIF;
-        if (path.endsWith(".mp4") || path.endsWith(".webm")
-                || path.endsWith(".mov") || path.endsWith(".m4v")) return KIND_VIDEO;
+        if (path.endsWith(I18n.t(".gif"))) return KIND_GIF;
+        if (path.endsWith(I18n.t(".mp4")) || path.endsWith(I18n.t(".webm"))
+                || path.endsWith(I18n.t(".mov")) || path.endsWith(I18n.t(".m4v"))) return KIND_VIDEO;
         return KIND_UNKNOWN;
     }
 
@@ -154,7 +154,7 @@ public final class LinkParser {
     public static List<Variant> scrapeVideoVariants(String html) {
         List<Variant> out = new ArrayList<>();
         if (html == null) return out;
-        String clean = html.replace("\\/", "/").replace("&amp;", "&");
+        String clean = html.replace(I18n.t("\\/"), I18n.t("/")).replace(I18n.t("&amp;"), I18n.t("&"));
         Matcher m = TWIMG_URL.matcher(clean);
         while (m.find()) addUnique(out, new Variant(m.group(), 0));
         return out;
@@ -169,7 +169,7 @@ public final class LinkParser {
     public static String syndicationToken(String statusId) {
         try {
             double value = (Double.parseDouble(statusId) / 1e15) * Math.PI;
-            String digits = "0123456789abcdefghijklmnopqrstuvwxyz";
+            String digits = I18n.t("0123456789abcdefghijklmnopqrstuvwxyz");
             StringBuilder sb = new StringBuilder();
             long intPart = (long) value;
             double frac = value - intPart;
@@ -192,10 +192,10 @@ public final class LinkParser {
                     frac -= d;
                 }
             }
-            String token = sb.toString().replace("0", "").replace(".", "");
-            return token.isEmpty() ? "1" : token;
+            String token = sb.toString().replace(I18n.t("0"), I18n.t("")).replace(I18n.t("."), I18n.t(""));
+            return token.isEmpty() ? I18n.t("1") : token;
         } catch (Exception e) {
-            return "1";
+            return I18n.t("1");
         }
     }
 
@@ -210,6 +210,6 @@ public final class LinkParser {
     }
 
     private static String unescapeJson(String s) {
-        return s.replace("\\/", "/").replace("\\u0026", "&");
+        return s.replace(I18n.t("\\/"), I18n.t("/")).replace(I18n.t("\\u0026"), I18n.t("&"));
     }
 }

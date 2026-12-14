@@ -20,7 +20,7 @@ public final class WebpMuxer {
 
     /** ¿Tiene este WebP estático chunk ALPH (transparencia)? */
     public static boolean hasAlpha(byte[] webp) {
-        return findChunk(webp, "ALPH") != null;
+        return findChunk(webp, I18n.t("ALPH")) != null;
     }
 
     /**
@@ -29,18 +29,18 @@ public final class WebpMuxer {
      */
     public static byte[] extractFrameChunks(byte[] webp) {
         if (webp == null || webp.length < 20) return null;
-        if (!isFourcc(webp, 0, "RIFF") || !isFourcc(webp, 8, "WEBP")) return null;
+        if (!isFourcc(webp, 0, I18n.t("RIFF")) || !isFourcc(webp, 8, I18n.t("WEBP"))) return null;
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         boolean hasImage = false;
         int off = 12;
         while (off + 8 <= webp.length) {
             long size = u32(webp, off + 4);
             if (off + 8 + size > webp.length) return null;
-            if (isFourcc(webp, off, "ALPH") || isFourcc(webp, off, "VP8 ")
-                    || isFourcc(webp, off, "VP8L")) {
+            if (isFourcc(webp, off, I18n.t("ALPH")) || isFourcc(webp, off, I18n.t("VP8 "))
+                    || isFourcc(webp, off, I18n.t("VP8L"))) {
                 int total = 8 + (int) size + ((size & 1) == 1 ? 1 : 0);
                 out.write(webp, off, Math.min(total, webp.length - off));
-                if (!isFourcc(webp, off, "ALPH")) hasImage = true;
+                if (!isFourcc(webp, off, I18n.t("ALPH"))) hasImage = true;
             }
             off += 8 + size + (size & 1);
         }
@@ -55,10 +55,10 @@ public final class WebpMuxer {
                                      int width, int height, boolean alpha) {
         if (frameChunks == null || frameChunks.isEmpty()
                 || frameChunks.size() != durationsMs.size()) {
-            throw new IllegalArgumentException("frames/duraciones no cuadran");
+            throw new IllegalArgumentException(I18n.t("frames/duraciones no cuadran"));
         }
         ByteArrayOutputStream body = new ByteArrayOutputStream();
-        writeFourcc(body, "WEBP");
+        writeFourcc(body, I18n.t("WEBP"));
 
         // VP8X: flags (alpha 0x10, animación 0x02), reservado, lienzo-1.
         ByteArrayOutputStream vp8x = new ByteArrayOutputStream();
@@ -66,10 +66,10 @@ public final class WebpMuxer {
         vp8x.write(0); vp8x.write(0); vp8x.write(0);
         write24(vp8x, width - 1);
         write24(vp8x, height - 1);
-        writeChunk(body, "VP8X", vp8x.toByteArray());
+        writeChunk(body, I18n.t("VP8X"), vp8x.toByteArray());
 
         // ANIM: color de fondo BGRA (transparente) + repeticiones (0 = infinito).
-        writeChunk(body, "ANIM", new byte[]{0, 0, 0, 0, 0, 0});
+        writeChunk(body, I18n.t("ANIM"), new byte[]{0, 0, 0, 0, 0, 0});
 
         for (int i = 0; i < frameChunks.size(); i++) {
             ByteArrayOutputStream anmf = new ByteArrayOutputStream();
@@ -81,12 +81,12 @@ public final class WebpMuxer {
             anmf.write(0x01);              // sin mezcla (sustituye), sin disposal
             byte[] chunks = frameChunks.get(i);
             anmf.write(chunks, 0, chunks.length);
-            writeChunk(body, "ANMF", anmf.toByteArray());
+            writeChunk(body, I18n.t("ANMF"), anmf.toByteArray());
         }
 
         byte[] bodyBytes = body.toByteArray();
         ByteArrayOutputStream riff = new ByteArrayOutputStream();
-        writeFourcc(riff, "RIFF");
+        writeFourcc(riff, I18n.t("RIFF"));
         write32(riff, bodyBytes.length);
         riff.write(bodyBytes, 0, bodyBytes.length);
         return riff.toByteArray();
@@ -96,7 +96,7 @@ public final class WebpMuxer {
 
     private static byte[] findChunk(byte[] webp, String fourcc) {
         if (webp == null || webp.length < 20) return null;
-        if (!isFourcc(webp, 0, "RIFF") || !isFourcc(webp, 8, "WEBP")) return null;
+        if (!isFourcc(webp, 0, I18n.t("RIFF")) || !isFourcc(webp, 8, I18n.t("WEBP"))) return null;
         int off = 12;
         while (off + 8 <= webp.length) {
             long size = u32(webp, off + 4);

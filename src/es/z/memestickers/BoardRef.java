@@ -11,12 +11,12 @@ import java.util.Locale;
  * aporta el tablero de ejemplo de la barra lateral.
  */
 public class BoardRef {
-    public String username = "";
-    public String slug = "";
-    public String name = "";
-    public String boardId = "";
+    public String username = I18n.t("");
+    public String slug = I18n.t("");
+    public String name = I18n.t("");
+    public String boardId = I18n.t("");
     public int pinCount = 0;
-    public String thumbUrl = "";
+    public String thumbUrl = I18n.t("");
 
     public BoardRef() { }
 
@@ -39,31 +39,31 @@ public class BoardRef {
 
     /** Clave estable usuario/slug para comparar y deduplicar. */
     public String key() {
-        return username.toLowerCase(Locale.US) + "/" + slug.toLowerCase(Locale.US);
+        return username.toLowerCase(Locale.US) + I18n.t("/") + slug.toLowerCase(Locale.US);
     }
 
     public boolean sameBoard(BoardRef other) {
         return other != null && key().equals(other.key());
     }
 
-    public String boardPath() { return "/" + username + "/" + slug + "/"; }
+    public String boardPath() { return I18n.t("/") + username + I18n.t("/") + slug + I18n.t("/"); }
 
     public String pageUrl() {
-        return Config.PINTEREST_BASE_URL + username + "/" + slug + "/";
+        return Config.PINTEREST_BASE_URL + username + I18n.t("/") + slug + I18n.t("/");
     }
 
     public String rssUrl() {
-        return Config.PINTEREST_BASE_URL + username + "/" + slug + ".rss";
+        return Config.PINTEREST_BASE_URL + username + I18n.t("/") + slug + I18n.t(".rss");
     }
 
     /** Nombre de archivo de caché propio de este tablero. */
     public String cacheFileName() {
-        return "pins-" + sanitize(username) + "-" + sanitize(slug) + ".json";
+        return I18n.t("pins-") + sanitize(username) + I18n.t("-") + sanitize(slug) + I18n.t(".json");
     }
 
     /** Prefijo de preferencias de paginación propio de este tablero. */
     public String prefsPrefix() {
-        return "board:" + sanitize(username) + ":" + sanitize(slug) + ":";
+        return I18n.t("board:") + sanitize(username) + I18n.t(":") + sanitize(slug) + I18n.t(":");
     }
 
     public String displayName() {
@@ -83,12 +83,12 @@ public class BoardRef {
         fromUrl = fromUrl(user);
         if (fromUrl != null && slug.isEmpty()) return fromUrl;
         if (fromUrl != null) user = fromUrl.username;
-        slug = slug.replaceAll("^/+|/+$", "");
+        slug = slug.replaceAll(I18n.t("^/+|/+$"), I18n.t(""));
         int slash = slug.indexOf('/');
         if (slash >= 0) slug = slug.substring(0, slash);
-        user = user.replaceAll("^@+", "").replaceAll("^/+|/+$", "");
+        user = user.replaceAll(I18n.t("^@+"), I18n.t("")).replaceAll(I18n.t("^/+|/+$"), I18n.t(""));
         if (user.isEmpty() || slug.isEmpty()) return null;
-        if (!user.matches("[A-Za-z0-9_.-]+") || !slug.matches("[A-Za-z0-9_.-]+")) {
+        if (!user.matches(I18n.t("[A-Za-z0-9_.-]+")) || !slug.matches(I18n.t("[A-Za-z0-9_.-]+"))) {
             return null;
         }
         return new BoardRef(user, slug, slug);
@@ -98,7 +98,7 @@ public class BoardRef {
     public static BoardRef fromUrl(String text) {
         if (text == null) return null;
         String t = text.trim();
-        int p = t.indexOf("pinterest.");
+        int p = t.indexOf(I18n.t("pinterest."));
         if (p < 0) return null;
         int slash = t.indexOf('/', p);
         if (slash < 0) return null;
@@ -107,7 +107,7 @@ public class BoardRef {
         if (q >= 0) path = path.substring(0, q);
         int hash = path.indexOf('#');
         if (hash >= 0) path = path.substring(0, hash);
-        String[] parts = path.split("/");
+        String[] parts = path.split(I18n.t("/"));
         if (parts.length < 2 || parts[0].isEmpty() || parts[1].isEmpty()) return null;
         if (isReserved(parts[0]) || isReserved(parts[1])) return null;
         return new BoardRef(parts[0], parts[1], parts[1]);
@@ -124,11 +124,11 @@ public class BoardRef {
         if (t.isEmpty()) return null;
         BoardRef fromUrl = fromUrl(t);
         if (fromUrl != null) return fromUrl;
-        if (t.contains("pinterest.")) return null; // URL de Pinterest no válida
-        String path = t.replaceAll("^@+", "").replaceAll("^/+|/+$", "");
+        if (t.contains(I18n.t("pinterest."))) return null; // URL de Pinterest no válida
+        String path = t.replaceAll(I18n.t("^@+"), I18n.t("")).replaceAll(I18n.t("^/+|/+$"), I18n.t(""));
         int q = path.indexOf('?');
         if (q >= 0) path = path.substring(0, q);
-        String[] parts = path.split("/");
+        String[] parts = path.split(I18n.t("/"));
         if (parts.length != 2) return null;
         return parseManual(parts[0], parts[1]);
     }
@@ -137,7 +137,7 @@ public class BoardRef {
     public static List<BoardRef> filterBoards(List<BoardRef> boards, String query) {
         List<BoardRef> out = new ArrayList<>();
         if (boards == null) return out;
-        String q = query == null ? "" : query.trim().toLowerCase(Locale.US);
+        String q = query == null ? I18n.t("") : query.trim().toLowerCase(Locale.US);
         for (BoardRef b : boards) {
             if (b == null) continue;
             if (q.isEmpty()
@@ -153,18 +153,18 @@ public class BoardRef {
     static boolean isReserved(String segment) {
         if (segment == null) return true;
         String s = segment.toLowerCase(Locale.US);
-        return s.equals("pin") || s.equals("search") || s.equals("login")
-                || s.equals("settings") || s.equals("business") || s.equals("ideas")
-                || s.equals("today") || s.equals("explore") || s.equals("_saved")
-                || s.equals("created") || s.equals("following") || s.equals("followers");
+        return s.equals(I18n.t("pin")) || s.equals(I18n.t("search")) || s.equals(I18n.t("login"))
+                || s.equals(I18n.t("settings")) || s.equals(I18n.t("business")) || s.equals(I18n.t("ideas"))
+                || s.equals(I18n.t("today")) || s.equals(I18n.t("explore")) || s.equals(I18n.t("_saved"))
+                || s.equals(I18n.t("created")) || s.equals(I18n.t("following")) || s.equals(I18n.t("followers"));
     }
 
     static String sanitize(String s) {
-        if (s == null) return "";
-        return s.toLowerCase(Locale.US).replaceAll("[^a-z0-9_.-]", "_");
+        if (s == null) return I18n.t("");
+        return s.toLowerCase(Locale.US).replaceAll(I18n.t("[^a-z0-9_.-]"), I18n.t("_"));
     }
 
     private static String clean(String s) {
-        return s == null ? "" : s.trim();
+        return s == null ? I18n.t("") : s.trim();
     }
 }

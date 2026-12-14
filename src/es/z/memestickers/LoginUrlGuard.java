@@ -22,15 +22,15 @@ public final class LoginUrlGuard {
         String u = url.trim().toLowerCase(Locale.ROOT);
         if (u.isEmpty()) return false;
         String host = hostOf(u);
-        if (host.startsWith("accounts.google.")
-                || host.equals("accounts.youtube.com")
-                || host.equals("oauth2.googleapis.com")) {
+        if (host.startsWith(I18n.t("accounts.google."))
+                || host.equals(I18n.t("accounts.youtube.com"))
+                || host.equals(I18n.t("oauth2.googleapis.com"))) {
             return true;
         }
         // Rutas OAuth servidas desde dominios google.* genéricos.
-        if ((host.startsWith("www.google.") || host.startsWith("google."))
-                && (u.contains("/accounts/") || u.contains("/o/oauth2")
-                        || u.contains("servicelogin"))) {
+        if ((host.startsWith(I18n.t("www.google.")) || host.startsWith(I18n.t("google.")))
+                && (u.contains(I18n.t("/accounts/")) || u.contains(I18n.t("/o/oauth2"))
+                        || u.contains(I18n.t("servicelogin")))) {
             return true;
         }
         return false;
@@ -39,13 +39,13 @@ public final class LoginUrlGuard {
     public static boolean isHttp(String url) {
         if (url == null) return false;
         String u = url.trim().toLowerCase(Locale.ROOT);
-        return u.startsWith("http://") || u.startsWith("https://");
+        return u.startsWith(I18n.t("http://")) || u.startsWith(I18n.t("https://"));
     }
 
     /** Host en minúsculas sin puerto, o "" si no se puede sacar. */
     static String hostOf(String lowerUrl) {
-        int scheme = lowerUrl.indexOf("://");
-        if (scheme < 0) return "";
+        int scheme = lowerUrl.indexOf(I18n.t("://"));
+        if (scheme < 0) return I18n.t("");
         String rest = lowerUrl.substring(scheme + 3);
         int end = rest.length();
         for (int i = 0; i < rest.length(); i++) {

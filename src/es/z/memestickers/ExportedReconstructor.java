@@ -72,7 +72,7 @@ public class ExportedReconstructor {
         this.gifLibrary = gifLibrary;
         this.exportedStore = exportedStore;
         this.prefs = ctx.getSharedPreferences(
-                "huellas_exportados", Context.MODE_PRIVATE);
+                I18n.t("huellas_exportados"), Context.MODE_PRIVATE);
     }
 
     /**
@@ -175,7 +175,7 @@ public class ExportedReconstructor {
         saveHashCache(hashCache);
         if (staticCandidates.isEmpty() && gifCandidates.isEmpty()) return 0;
 
-        Set<String> matchedKeys = loadStringSet("matched_packs");
+        Set<String> matchedKeys = loadStringSet(I18n.t("matched_packs"));
         int newlyMarked = 0;
         boolean matchedChanged = false;
 
@@ -199,24 +199,24 @@ public class ExportedReconstructor {
             matchedKeys.add(ps.key);
             matchedChanged = true;
         }
-        if (matchedChanged) saveStringSet("matched_packs", matchedKeys);
+        if (matchedChanged) saveStringSet(I18n.t("matched_packs"), matchedKeys);
         return newlyMarked;
     }
 
     /** Stickers de carpetas existentes aún no emparejados, con su huella. */
     private List<PackSticker> unmatchedPackStickers(Map<String, String> hashCache) {
         List<PackSticker> out = new ArrayList<>();
-        Set<String> matched = loadStringSet("matched_packs");
+        Set<String> matched = loadStringSet(I18n.t("matched_packs"));
         for (PackStore.Pack pack : packStore.listPacks()) {
             for (String fileName : pack.files) {
                 if (out.size() >= MAX_PACK_STICKERS_PER_RUN) break;
                 File f = new File(packStore.packDir(pack.id), fileName);
                 if (!f.isFile() || f.length() == 0) continue;
-                String key = pack.id + "/" + fileName + "|"
-                        + f.length() + "|" + f.lastModified();
+                String key = pack.id + I18n.t("/") + fileName + I18n.t("|")
+                        + f.length() + I18n.t("|") + f.lastModified();
                 if (matched.contains(key)) continue;
                 VisualHash.Fingerprint hash =
-                        VisualHash.Fingerprint.decode(hashCache.get("pack:" + key));
+                        VisualHash.Fingerprint.decode(hashCache.get(I18n.t("pack:") + key));
                 if (hash == null) {
                     // WebP estático o primer frame del animado.
                     Bitmap bmp = decodeFileSampled(f, 256);
@@ -224,7 +224,7 @@ public class ExportedReconstructor {
                     hash = fingerprintOf(bmp);
                     bmp.recycle();
                     if (hash == null) continue;
-                    hashCache.put("pack:" + key, hash.encode());
+                    hashCache.put(I18n.t("pack:") + key, hash.encode());
                 }
                 PackSticker ps = new PackSticker();
                 ps.key = key;
@@ -263,7 +263,7 @@ public class ExportedReconstructor {
             if (exportedStore.isExportedPin(pin)) continue;
             String url = thumbOf(pin);
             if (url.isEmpty()) continue;
-            String cacheKey = "pin:" + ExportedIds.normalizeImageUrl(url);
+            String cacheKey = I18n.t("pin:") + ExportedIds.normalizeImageUrl(url);
             VisualHash.Fingerprint hash =
                     VisualHash.Fingerprint.decode(hashCache.get(cacheKey));
             if (hash == null) {
@@ -284,7 +284,7 @@ public class ExportedReconstructor {
 
         for (Pin pin : locals) {
             if (exportedStore.isExportedPin(pin)) continue;
-            String cacheKey = "local:" + pin.localUri;
+            String cacheKey = I18n.t("local:") + pin.localUri;
             VisualHash.Fingerprint hash =
                     VisualHash.Fingerprint.decode(hashCache.get(cacheKey));
             if (hash == null) {
@@ -314,9 +314,9 @@ public class ExportedReconstructor {
         for (GifIndex.Item item : gifs) {
             if (exportedStore.isExportedGif(item)) continue;
             File poster = gifLibrary.posterFile(item);
-            String cacheKey = "gif:" + item.id + "|"
-                    + (poster.isFile() ? poster.length() + "|" + poster.lastModified()
-                                       : "sin-poster");
+            String cacheKey = I18n.t("gif:") + item.id + I18n.t("|")
+                    + (poster.isFile() ? poster.length() + I18n.t("|") + poster.lastModified()
+                                       : I18n.t("sin-poster"));
             VisualHash.Fingerprint hash =
                     VisualHash.Fingerprint.decode(hashCache.get(cacheKey));
             if (hash == null) {
@@ -341,7 +341,7 @@ public class ExportedReconstructor {
 
     private static String thumbOf(Pin pin) {
         if (pin.thumbUrl != null && !pin.thumbUrl.isEmpty()) return pin.thumbUrl;
-        return pin.fullUrl == null ? "" : pin.fullUrl;
+        return pin.fullUrl == null ? I18n.t("") : pin.fullUrl;
     }
 
     // ---------- Bitmap -> huella ----------
@@ -394,7 +394,7 @@ public class ExportedReconstructor {
     /** Entradas "clave\thuella" en un StringSet. */
     private Map<String, String> loadHashCache() {
         Map<String, String> map = new HashMap<>();
-        for (String entry : loadStringSet("hashes")) {
+        for (String entry : loadStringSet(I18n.t("hashes"))) {
             int tab = entry.indexOf('\t');
             if (tab > 0) map.put(entry.substring(0, tab), entry.substring(tab + 1));
         }
@@ -404,8 +404,8 @@ public class ExportedReconstructor {
     private void saveHashCache(Map<String, String> map) {
         Set<String> entries = new HashSet<>();
         for (Map.Entry<String, String> e : map.entrySet()) {
-            entries.add(e.getKey() + "\t" + e.getValue());
+            entries.add(e.getKey() + I18n.t("\t") + e.getValue());
         }
-        saveStringSet("hashes", entries);
+        saveStringSet(I18n.t("hashes"), entries);
     }
 }

@@ -16,20 +16,20 @@ public final class LocalFiles {
 
     public static int classify(String name, String mime) {
         String ext = extension(name);
-        if ("gif".equals(ext)) return KIND_GIF;
-        if ("jpg".equals(ext) || "jpeg".equals(ext) || "png".equals(ext)
-                || "webp".equals(ext) || "bmp".equals(ext)) {
+        if (I18n.t("gif").equals(ext)) return KIND_GIF;
+        if (I18n.t("jpg").equals(ext) || I18n.t("jpeg").equals(ext) || I18n.t("png").equals(ext)
+                || I18n.t("webp").equals(ext) || I18n.t("bmp").equals(ext)) {
             return KIND_IMAGE;
         }
-        if ("mp4".equals(ext) || "webm".equals(ext) || "mov".equals(ext)
-                || "m4v".equals(ext)) {
+        if (I18n.t("mp4").equals(ext) || I18n.t("webm").equals(ext) || I18n.t("mov").equals(ext)
+                || I18n.t("m4v").equals(ext)) {
             return KIND_VIDEO;
         }
         if (mime != null) {
             String m = mime.toLowerCase(Locale.US).trim();
-            if (m.equals("image/gif")) return KIND_GIF;
-            if (m.startsWith("image/")) return KIND_IMAGE;
-            if (m.startsWith("video/")) return KIND_VIDEO;
+            if (m.equals(I18n.t("image/gif"))) return KIND_GIF;
+            if (m.startsWith(I18n.t("image/"))) return KIND_IMAGE;
+            if (m.startsWith(I18n.t("video/"))) return KIND_VIDEO;
         }
         return KIND_OTHER;
     }
@@ -39,19 +39,19 @@ public final class LocalFiles {
     }
 
     public static String extension(String name) {
-        if (name == null) return "";
+        if (name == null) return I18n.t("");
         String n = name.trim().toLowerCase(Locale.US);
         int q = n.indexOf('?');
         if (q >= 0) n = n.substring(0, q);
         int dot = n.lastIndexOf('.');
-        if (dot < 0 || dot == n.length() - 1) return "";
+        if (dot < 0 || dot == n.length() - 1) return I18n.t("");
         String ext = n.substring(dot + 1);
-        return ext.matches("[a-z0-9]{1,5}") ? ext : "";
+        return ext.matches(I18n.t("[a-z0-9]{1,5}")) ? ext : I18n.t("");
     }
 
     /** Clave de deduplicación de un GIF local: URI + nombre + tamaño. */
     public static String gifSourceKey(String uri, String name, long size) {
-        return "local:" + (uri == null ? "" : uri) + "|"
-                + (name == null ? "" : name) + "|" + size;
+        return I18n.t("local:") + (uri == null ? I18n.t("") : uri) + I18n.t("|")
+                + (name == null ? I18n.t("") : name) + I18n.t("|") + size;
     }
 }

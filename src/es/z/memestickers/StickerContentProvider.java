@@ -25,25 +25,25 @@ public class StickerContentProvider extends ContentProvider {
     private static final int ASSET = 4;
 
     private static final String[] METADATA_COLUMNS = {
-            "sticker_pack_identifier",
-            "sticker_pack_name",
-            "sticker_pack_publisher",
-            "sticker_pack_icon",
-            "android_play_store_link",
-            "ios_app_download_link",
-            "sticker_pack_publisher_email",
-            "sticker_pack_publisher_website",
-            "sticker_pack_privacy_policy_website",
-            "sticker_pack_license_agreement_website",
-            "image_data_version",
-            "whatsapp_will_not_cache_stickers",
-            "animated_sticker_pack",
+            I18n.t("sticker_pack_identifier"),
+            I18n.t("sticker_pack_name"),
+            I18n.t("sticker_pack_publisher"),
+            I18n.t("sticker_pack_icon"),
+            I18n.t("android_play_store_link"),
+            I18n.t("ios_app_download_link"),
+            I18n.t("sticker_pack_publisher_email"),
+            I18n.t("sticker_pack_publisher_website"),
+            I18n.t("sticker_pack_privacy_policy_website"),
+            I18n.t("sticker_pack_license_agreement_website"),
+            I18n.t("image_data_version"),
+            I18n.t("whatsapp_will_not_cache_stickers"),
+            I18n.t("animated_sticker_pack"),
     };
 
     private static final String[] STICKER_COLUMNS = {
-            "sticker_file_name",
-            "sticker_emoji",
-            "sticker_accessibility_label",
+            I18n.t("sticker_file_name"),
+            I18n.t("sticker_emoji"),
+            I18n.t("sticker_accessibility_label"),
     };
 
     private final UriMatcher matcher = new UriMatcher(UriMatcher.NO_MATCH);
@@ -51,10 +51,10 @@ public class StickerContentProvider extends ContentProvider {
 
     @Override
     public boolean onCreate() {
-        matcher.addURI(AUTHORITY, "metadata", METADATA);
-        matcher.addURI(AUTHORITY, "metadata/*", METADATA_ID);
-        matcher.addURI(AUTHORITY, "stickers/*", STICKERS);
-        matcher.addURI(AUTHORITY, "stickers_asset/*/*", ASSET);
+        matcher.addURI(AUTHORITY, I18n.t("metadata"), METADATA);
+        matcher.addURI(AUTHORITY, I18n.t("metadata/*"), METADATA_ID);
+        matcher.addURI(AUTHORITY, I18n.t("stickers/*"), STICKERS);
+        matcher.addURI(AUTHORITY, I18n.t("stickers_asset/*/*"), ASSET);
         if (getContext() != null) store = new PackStore(getContext());
         return true;
     }
@@ -86,14 +86,14 @@ public class StickerContentProvider extends ContentProvider {
                 PackStore.Pack p = s.readPack(uri.getLastPathSegment());
                 if (p != null) {
                     for (int i = 0; i < p.files.size(); i++) {
-                        String emoji = i < p.emojis.size() ? p.emojis.get(i) : "😂";
+                        String emoji = i < p.emojis.size() ? p.emojis.get(i) : I18n.t("😂");
                         cursor.addRow(new Object[]{p.files.get(i), emoji, p.name});
                     }
                 }
                 return cursor;
             }
             default:
-                throw new IllegalArgumentException("URI no válida: " + uri);
+                throw new IllegalArgumentException(I18n.t("URI no válida: ") + uri);
         }
     }
 
@@ -103,13 +103,13 @@ public class StickerContentProvider extends ContentProvider {
                 p.name,
                 Config.PUBLISHER,
                 PackStore.TRAY_FILE,
-                "", // android_play_store_link
-                "", // ios_app_download_link
-                "", // publisher_email
-                "", // publisher_website
-                "", // privacy_policy_website
-                "", // license_agreement_website
-                "1", // image_data_version
+                I18n.t(""), // android_play_store_link
+                I18n.t(""), // ios_app_download_link
+                I18n.t(""), // publisher_email
+                I18n.t(""), // publisher_website
+                I18n.t(""), // privacy_policy_website
+                I18n.t(""), // license_agreement_website
+                I18n.t("1"), // image_data_version
                 0,   // whatsapp_will_not_cache_stickers
                 p.animated ? 1 : 0,   // animated_sticker_pack
         });
@@ -118,15 +118,15 @@ public class StickerContentProvider extends ContentProvider {
     @Override
     public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
         if (matcher.match(uri) != ASSET) {
-            throw new IllegalArgumentException("URI no válida: " + uri);
+            throw new IllegalArgumentException(I18n.t("URI no válida: ") + uri);
         }
         List<String> seg = uri.getPathSegments();
         // stickers_asset/<pack_id>/<archivo>
-        if (seg.size() != 3) throw new FileNotFoundException("Ruta incompleta");
+        if (seg.size() != 3) throw new FileNotFoundException(I18n.t("Ruta incompleta"));
         String packId = PackStore.sanitizeId(seg.get(1));
         String fileName = new File(seg.get(2)).getName(); // sin traversal
         PackStore s = store();
-        if (s == null) throw new FileNotFoundException("Sin contexto");
+        if (s == null) throw new FileNotFoundException(I18n.t("Sin contexto"));
         File f = new File(s.packDir(packId), fileName);
         if (!f.exists()) throw new FileNotFoundException(fileName);
         return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY);
@@ -137,13 +137,13 @@ public class StickerContentProvider extends ContentProvider {
         switch (matcher.match(uri)) {
             case METADATA:
             case METADATA_ID:
-                return "vnd.android.cursor.dir/vnd." + AUTHORITY + ".metadata";
+                return I18n.t("vnd.android.cursor.dir/vnd.") + AUTHORITY + I18n.t(".metadata");
             case STICKERS:
-                return "vnd.android.cursor.dir/vnd." + AUTHORITY + ".stickers";
+                return I18n.t("vnd.android.cursor.dir/vnd.") + AUTHORITY + I18n.t(".stickers");
             case ASSET:
                 String name = uri.getLastPathSegment();
-                if (name != null && name.endsWith(".png")) return "image/png";
-                return "image/webp";
+                if (name != null && name.endsWith(I18n.t(".png"))) return I18n.t("image/png");
+                return I18n.t("image/webp");
             default:
                 return null;
         }

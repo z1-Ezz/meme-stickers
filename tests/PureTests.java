@@ -1,6 +1,7 @@
 import es.z.memestickers.Appearance;
 import es.z.memestickers.BoardInfoParser;
 import es.z.memestickers.Config;
+import es.z.memestickers.I18n;
 import es.z.memestickers.CachePolicy;
 import es.z.memestickers.ExportedIds;
 import es.z.memestickers.GifIndex;
@@ -40,6 +41,7 @@ public class PureTests {
     }
 
     public static void main(String[] args) {
+        I18n.configure(I18n.PREF_ES, "es");
         // BoardRef: rutas, caché por tablero y entrada manual
         BoardRef meme = new BoardRef("ana", "memes", "memes");
         check(meme.boardPath().equals("/ana/memes/"), "boardPath tablero elegido");
@@ -676,7 +678,7 @@ public class PureTests {
                 .equals("https://example.com/r"), "download página");
         check(UpdateCheck.parseRelease("{}") == null, "release vacía");
         check(UpdateCheck.parseRelease(null) == null, "release null");
-        check(Config.VERSION_NAME.equals("1.6.4"), "versión config");
+        check(Config.VERSION_NAME.equals("1.7.0"), "versión config");
         check(Config.LEGAL_URL.endsWith("/blob/main/LICENSE"), "legal url");
 
         // Appearance: fondo siempre pastel, blanco/negro/sistema
@@ -697,6 +699,37 @@ public class PureTests {
         check(Appearance.COLUMNS_DEFAULT == 2, "columnas defecto 2");
         check(Config.GITHUB_LATEST_RELEASE_API.contains("releases/latest"),
                 "api latest");
+
+        // I18n v1.7.0: misma APK, auto/es/en y cobertura
+        check(I18n.resolve(I18n.PREF_AUTO, "es").equals("es"), "auto español dispositivo");
+        check(I18n.resolve(I18n.PREF_AUTO, "en").equals("en"), "auto inglés dispositivo");
+        check(I18n.resolve(I18n.PREF_AUTO, "fr").equals("en"), "auto otro idioma inglés");
+        check(I18n.resolve(I18n.PREF_ES, "en").equals("es"), "manual español manda");
+        check(I18n.resolve(I18n.PREF_EN, "es").equals("en"), "manual inglés manda");
+        check(I18n.normalizePreference("xx").equals(I18n.PREF_AUTO), "preferencia inválida auto");
+        check(I18n.keys().size() >= 600, "diccionario cobertura amplia: " + I18n.keys().size());
+        for (String key : I18n.keys()) {
+            String value = I18n.translationFor(key);
+            check(value != null && !value.isEmpty(), "traducción no vacía: " + key);
+        }
+        I18n.configure(I18n.PREF_EN, "es");
+        check(I18n.t("Tu tablero").equals("Your board"), "inglés cabecera");
+        check(I18n.t("Todo").equals("All") && I18n.t("Hoy").equals("Today")
+                && I18n.t("Ayer").equals("Yesterday")
+                && I18n.t("7 días").equals("7 days"), "inglés filtros");
+        check(PinVisibility.label(true).equals("◉ Exported"), "inglés exportadas");
+        check(CachePolicy.periodLabel(30).equals("30 days"), "inglés caché periodo");
+        check(CachePolicy.formatBytes(1536).equals("1.5 KB"), "inglés decimal punto");
+        check(Config.shareText().contains("non-profit")
+                && Config.shareText().contains("created by Z"), "inglés compartir");
+        check(BoardListLogic.userMessage(BoardListLogic.KIND_SESSION)
+                .toLowerCase().contains("expired"), "inglés error sesión");
+        check(I18n.t("🌐 Idioma / Language").equals("🌐 Idioma / Language"),
+                "selector idioma bilingüe");
+        I18n.configure(I18n.PREF_ES, "en");
+        check(I18n.t("Tu tablero").equals("Tu tablero"), "español texto original");
+        check(PinVisibility.label(false).equals("◎ Exportadas"), "español exportadas");
+        check(Config.VERSION_NAME.equals("1.7.0"), "versión 1.7.0");
 
         System.out.println("OK " + checks + " checks");
     }

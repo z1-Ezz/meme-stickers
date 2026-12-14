@@ -33,7 +33,7 @@ public class PinStore {
 
     public PinStore(Context ctx) {
         this.filesDir = ctx.getFilesDir();
-        this.prefs = ctx.getSharedPreferences("estado", Context.MODE_PRIVATE);
+        this.prefs = ctx.getSharedPreferences(I18n.t("estado"), Context.MODE_PRIVATE);
         this.board = loadSelectedBoard();
         if (board == null && hasLegacyBoardData()) {
             // Actualización desde el antiguo tablero precargado: se
@@ -61,24 +61,24 @@ public class PinStore {
 
     private void persistSelection(BoardRef b) {
         prefs.edit()
-                .putString("sel_username", b.username)
-                .putString("sel_slug", b.slug)
-                .putString("sel_name", b.displayName())
-                .putString("sel_board_id", b.boardId)
+                .putString(I18n.t("sel_username"), b.username)
+                .putString(I18n.t("sel_slug"), b.slug)
+                .putString(I18n.t("sel_name"), b.displayName())
+                .putString(I18n.t("sel_board_id"), b.boardId)
                 .apply();
     }
 
     private BoardRef loadSelectedBoard() {
-        String username = prefs.getString("sel_username", "");
-        String slug = prefs.getString("sel_slug", "");
+        String username = prefs.getString(I18n.t("sel_username"), I18n.t(""));
+        String slug = prefs.getString(I18n.t("sel_slug"), I18n.t(""));
         if (username == null || username.isEmpty()
                 || slug == null || slug.isEmpty()) {
             return null;
         }
         BoardRef b = new BoardRef(username, slug,
-                prefs.getString("sel_name", slug));
-        b.boardId = prefs.getString("sel_board_id", "");
-        if (b.boardId == null) b.boardId = "";
+                prefs.getString(I18n.t("sel_name"), slug));
+        b.boardId = prefs.getString(I18n.t("sel_board_id"), I18n.t(""));
+        if (b.boardId == null) b.boardId = I18n.t("");
         return b;
     }
 
@@ -89,8 +89,8 @@ public class PinStore {
      * instalación nueva no hay nada de esto y se pide elegir.
      */
     private boolean hasLegacyBoardData() {
-        if (prefs.contains("board_id") || prefs.contains("bookmark")
-                || prefs.contains("total") || prefs.contains("fin")) {
+        if (prefs.contains(I18n.t("board_id")) || prefs.contains(I18n.t("bookmark"))
+                || prefs.contains(I18n.t("total")) || prefs.contains(I18n.t("fin"))) {
             return true;
         }
         File[] files = filesDir.listFiles();
@@ -98,8 +98,8 @@ public class PinStore {
         for (File f : files) {
             String n = f.getName();
             if (f.isFile() && f.length() > 0
-                    && (n.equals("pins.json")
-                    || (n.startsWith("pins-") && n.endsWith(".json")))) {
+                    && (n.equals(I18n.t("pins.json"))
+                    || (n.startsWith(I18n.t("pins-")) && n.endsWith(I18n.t(".json"))))) {
                 return true;
             }
         }
@@ -122,7 +122,7 @@ public class PinStore {
     private void migrateLegacyCache() {
         if (!isLegacyBoard()) return;
         try {
-            File legacy = new File(filesDir, "pins.json");
+            File legacy = new File(filesDir, I18n.t("pins.json"));
             File target = cacheFile();
             if (!legacy.exists() || target == null || target.exists()) return;
             FileInputStream in = new FileInputStream(legacy);
@@ -139,17 +139,17 @@ public class PinStore {
 
     /** Usuario de la sesión, si ya se descubrió; "" si aún no. */
     public String getAccountUsername() {
-        String u = prefs.getString("account_username", "");
-        return u == null ? "" : u;
+        String u = prefs.getString(I18n.t("account_username"), I18n.t(""));
+        return u == null ? I18n.t("") : u;
     }
 
     public void clearAccountUsername() {
-        prefs.edit().remove("account_username").apply();
+        prefs.edit().remove(I18n.t("account_username")).apply();
     }
 
     public void setAccountUsername(String username) {
         if (username == null || username.trim().isEmpty()) return;
-        prefs.edit().putString("account_username", username.trim()).apply();
+        prefs.edit().putString(I18n.t("account_username"), username.trim()).apply();
     }
 
     // ---------- Pines ----------
@@ -187,7 +187,7 @@ public class PinStore {
         try {
             JSONArray arr = new JSONArray();
             for (Pin p : pins) arr.put(p.toJson());
-            File tmp = new File(filesDir, file.getName() + ".tmp");
+            File tmp = new File(filesDir, file.getName() + I18n.t(".tmp"));
             FileOutputStream out = new FileOutputStream(tmp);
             out.write(arr.toString().getBytes(StandardCharsets.UTF_8));
             out.close();
@@ -208,30 +208,30 @@ public class PinStore {
     // ---------- Estado de paginación por tablero ----------
 
     private String key(String name) {
-        return board == null ? "" : board.prefsPrefix() + name;
+        return board == null ? I18n.t("") : board.prefsPrefix() + name;
     }
 
     public String getBoardId() {
-        if (board == null) return "";
-        String id = prefs.getString(key("board_id"), "");
+        if (board == null) return I18n.t("");
+        String id = prefs.getString(key(I18n.t("board_id")), I18n.t(""));
         if ((id == null || id.isEmpty()) && isLegacyBoard()) {
-            id = prefs.getString("board_id", ""); // clave antigua v1.1.x
+            id = prefs.getString(I18n.t("board_id"), I18n.t("")); // clave antigua v1.1.x
         }
         if ((id == null || id.isEmpty()) && board.boardId != null) id = board.boardId;
-        return id == null ? "" : id;
+        return id == null ? I18n.t("") : id;
     }
 
     public void setBoardId(String id) {
         if (board == null) return;
-        prefs.edit().putString(key("board_id"), id == null ? "" : id).apply();
+        prefs.edit().putString(key(I18n.t("board_id")), id == null ? I18n.t("") : id).apply();
         if (id != null && !id.isEmpty()) board.boardId = id;
     }
 
     public int getTotal() {
         if (board == null) return 0;
-        int total = prefs.getInt(key("total"), 0);
+        int total = prefs.getInt(key(I18n.t("total")), 0);
         if (total == 0 && isLegacyBoard()) {
-            total = prefs.getInt("total", 0); // clave antigua v1.1.x
+            total = prefs.getInt(I18n.t("total"), 0); // clave antigua v1.1.x
         }
         if (total == 0) total = board.pinCount;
         return total;
@@ -239,27 +239,27 @@ public class PinStore {
 
     public void setTotal(int t) {
         if (board != null && t > 0) {
-            prefs.edit().putInt(key("total"), t).apply();
+            prefs.edit().putInt(key(I18n.t("total")), t).apply();
             board.pinCount = t;
         }
     }
 
     public String getBookmark() {
-        if (board == null) return "";
-        String b = prefs.getString(key("bookmark"), null);
-        if (b == null && isLegacyBoard()) b = prefs.getString("bookmark", "");
-        return b == null ? "" : b;
+        if (board == null) return I18n.t("");
+        String b = prefs.getString(key(I18n.t("bookmark")), null);
+        if (b == null && isLegacyBoard()) b = prefs.getString(I18n.t("bookmark"), I18n.t(""));
+        return b == null ? I18n.t("") : b;
     }
 
     public void setBookmark(String b) {
         if (board == null) return;
-        prefs.edit().putString(key("bookmark"), b == null ? "" : b).apply();
+        prefs.edit().putString(key(I18n.t("bookmark")), b == null ? I18n.t("") : b).apply();
     }
 
     public boolean isReachedEnd() {
         if (board == null) return false;
-        if (prefs.contains(key("fin"))) return prefs.getBoolean(key("fin"), false);
-        return isLegacyBoard() && prefs.getBoolean("fin", false);
+        if (prefs.contains(key(I18n.t("fin")))) return prefs.getBoolean(key(I18n.t("fin")), false);
+        return isLegacyBoard() && prefs.getBoolean(I18n.t("fin"), false);
     }
 
     /**
@@ -270,16 +270,16 @@ public class PinStore {
     public void clearPaginationForAllBoards() {
         SharedPreferences.Editor ed = prefs.edit();
         for (String key : prefs.getAll().keySet()) {
-            if (key.startsWith("board:")
-                    && (key.endsWith(":bookmark") || key.endsWith(":fin"))) {
+            if (key.startsWith(I18n.t("board:"))
+                    && (key.endsWith(I18n.t(":bookmark")) || key.endsWith(I18n.t(":fin")))) {
                 ed.remove(key);
             }
         }
-        ed.remove("bookmark").remove("fin").apply();
+        ed.remove(I18n.t("bookmark")).remove(I18n.t("fin")).apply();
     }
 
     public void setReachedEnd(boolean v) {
         if (board == null) return;
-        prefs.edit().putBoolean(key("fin"), v).apply();
+        prefs.edit().putBoolean(key(I18n.t("fin")), v).apply();
     }
 }

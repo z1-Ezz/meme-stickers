@@ -23,10 +23,10 @@ public class GifLibrary {
     private List<GifIndex.Item> indexCache; // null = aún sin leer
 
     public GifLibrary(Context ctx) {
-        root = new File(ctx.getFilesDir(), "gifs");
+        root = new File(ctx.getFilesDir(), I18n.t("gifs"));
         //noinspection ResultOfMethodCallIgnored
         root.mkdirs();
-        indexFile = new File(root, "index.json");
+        indexFile = new File(root, I18n.t("index.json"));
     }
 
     public File webpFile(GifIndex.Item item) { return new File(root, item.webpFile()); }
@@ -65,9 +65,9 @@ public class GifLibrary {
         GifIndex.Item existing = findBySource(sourceUrl);
         if (existing != null) return existing; // cero duplicados
         GifIndex.Item item = new GifIndex.Item();
-        item.id = "gif_" + Long.toString(System.currentTimeMillis(), 36)
-                + "_" + Integer.toString((int) (Math.random() * 46656), 36);
-        item.sourceUrl = sourceUrl == null ? "" : sourceUrl;
+        item.id = I18n.t("gif_") + Long.toString(System.currentTimeMillis(), 36)
+                + I18n.t("_") + Integer.toString((int) (Math.random() * 46656), 36);
+        item.sourceUrl = sourceUrl == null ? I18n.t("") : sourceUrl;
         item.durationMs = durationMs;
         item.createdAt = System.currentTimeMillis();
         item.sizeBytes = animatedWebp.length;
@@ -118,7 +118,7 @@ public class GifLibrary {
 
     private void writeIndex(List<GifIndex.Item> items) throws Exception {
         // Escritura atómica: un corte a mitad no deja el índice corrupto.
-        File tmp = new File(root, "index.json.tmp");
+        File tmp = new File(root, I18n.t("index.json.tmp"));
         write(tmp, GifIndex.encode(items).getBytes(StandardCharsets.UTF_8));
         if (!tmp.renameTo(indexFile)) {
             write(indexFile, GifIndex.encode(items).getBytes(StandardCharsets.UTF_8));

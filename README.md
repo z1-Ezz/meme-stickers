@@ -6,17 +6,17 @@ Trabajo de **Musse** creado para **Z** · firmado por **Z**.
 
 ## Capturas
 
-> Imágenes actualizadas a **Zticky v1.6.4**: renders fieles generados desde la interfaz/código actual, no capturas de un móvil físico.
+> Imágenes actualizadas a **Zticky v1.7.0**: renders fieles generados desde la interfaz/código actual, no capturas de un móvil físico.
 
 <p align="center">
-  <img src="docs/images/01-seleccion.svg" width="240" alt="Zticky v1.6.4, pantalla principal pastel: globito de opciones, filtros por día en una línea, filtro exclusivo ◉ Exportadas con solo exportadas en gris y zona inferior con +50, Todo, GIF, seleccionados y WhatsApp con flecha de exportación">
-  <img src="docs/images/02-cargar-mas.svg" width="240" alt="Zticky v1.6.4, pantalla Tus tableros: buscador, tarjetas con portada y tablero en uso marcado">
-  <img src="docs/images/03-crear-carpeta.svg" width="240" alt="Zticky v1.6.4, panel para crear una carpeta de stickers con nombre y añadirla a WhatsApp">
+  <img src="docs/images/01-seleccion.svg" width="240" alt="Zticky v1.7.0, pantalla principal pastel: globito de opciones, filtros por día en una línea, filtro exclusivo ◉ Exportadas con solo exportadas en gris y zona inferior con +50, Todo, GIF, seleccionados y WhatsApp con flecha de exportación">
+  <img src="docs/images/02-cargar-mas.svg" width="240" alt="Zticky v1.7.0, pantalla Tus tableros: buscador, tarjetas con portada y tablero en uso marcado">
+  <img src="docs/images/03-crear-carpeta.svg" width="240" alt="Zticky v1.7.0, panel para crear una carpeta de stickers con nombre y añadirla a WhatsApp">
 </p>
 <p align="center">
-  <img src="docs/images/04-barra-lateral.svg" width="240" alt="Zticky v1.6.4, barra lateral simple con rueda de ajustes, accesos rápidos, globitos Ayuda, Compartir, Reportar y Apoyar, y apartado legal pequeñito">
-  <img src="docs/images/05-ajustes.svg" width="240" alt="Zticky v1.6.4, Ajustes: fondo blanco, negro o sistema siempre pastel, stickers por pantalla, modificar logo, actualizar, caché y documento legal">
-  <img src="docs/images/06-ayuda.svg" width="240" alt="Zticky v1.6.4, Ayuda: infografía pastel de cómo funciona la app">
+  <img src="docs/images/04-barra-lateral.svg" width="240" alt="Zticky v1.7.0, barra lateral simple con rueda de ajustes, accesos rápidos, globitos Ayuda, Compartir, Reportar y Apoyar, y apartado legal pequeñito">
+  <img src="docs/images/05-ajustes.svg" width="240" alt="Zticky v1.7.0, Ajustes: idioma automático, español o inglés, fondo blanco, negro o sistema siempre pastel, stickers por pantalla, modificar logo, actualizar, caché y documento legal">
+  <img src="docs/images/06-ayuda.svg" width="240" alt="Zticky v1.7.0, Ayuda: infografía pastel de cómo funciona la app">
 </p>
 
 ## Qué hace
@@ -24,6 +24,7 @@ Trabajo de **Musse** creado para **Z** · firmado por **Z**.
 Tenía un tablero de Pinterest lleno de memes de reacción y quería usarlos como stickers de WhatsApp sin descargar imágenes una a una ni pasar por apps de terceros. Esta app hace justo eso:
 
 - **Interfaz pastel redondita** (v1.6.0): colores pastel siempre, botones píldora redondos, filtros pastel por día (Todo / Hoy / Ayer / 7 días) en una línea y rejilla de 2-4 columnas (stickers por pantalla en Ajustes). Sin nombres: solo la imagen, fecha pequeña y tick al seleccionar (máximo 30). Bienvenida solo la primera vez y novedades tras cada actualización. La **barra lateral** es simple, solo accesos rápidos (tablero, Pinterest, carpeta local, refrescar feed y **Muestra**), con globitos pequeñitos de **Ayuda**, **Compartir**, **Reportar** y **☕ Apoyar** abajo y el apartado legal en cursiva pequeñita enlazado al documento completo en GitHub. La rueda **⚙ Ajustes** (con puntito si hay actualización) reúne el fondo **blanco / negro / sistema** de Android —los tonos siguen pastel—, stickers por pantalla, **Modificar logo** (acceso directo fijado con un sticker recortado en redondo; el logo de Zticky sigue en el cajón de apps), **Actualizar** y la caché, sin duplicar nada de la barra. «Tus tableros» usa el tablero en uso como respaldo si la cuenta aún no se descubrió tras actualizar, y distingue sesión caducada, límite de Pinterest, red y respuesta no reconocida, con diagnóstico copiable sin cookies.
+- **Español e inglés en la misma APK** (v1.7.0): Zticky reconoce el idioma del dispositivo y se muestra en español o inglés. En **⚙ Ajustes**, **🌐 Idioma / Language** permite elegir **Automático** (idioma del dispositivo), **Español** o **English**; el cambio se aplica al momento reconstruyendo la interfaz sin perder selección, modo ni filtro, y queda guardado. Toda la interfaz está traducida: feed, filtros, exportadas, GIF, barra lateral, ajustes, ayuda, bienvenida, novedades, diálogos, avisos, errores, compartir, legal visible y fechas.
 - **Cargar muchos más pines cuando tú lo pidas**: zona inferior fija que nunca tapa la rejilla, con contador, barrita de progreso y píldoras `+50` y `Todo`. Pagina el tablero entero de 50 en 50, con cancelación, deduplicación y caché local: lo cargado queda guardado en el móvil y la siguiente vez solo pide lo nuevo.
 - **Botón de WhatsApp con flecha de exportación ↗** en su hueco fijo de la zona inferior (nada flotante tapando pines), con el contador de seleccionados al lado. Al pulsarlo sube el panel **«Crear carpeta»**: pones el nombre y se crea el paquete.
 - **Exportación directa a WhatsApp** por la vía oficial de Android (ContentProvider + intent `ENABLE_STICKER_PACK`): cada carpeta lleva de 3 a 30 stickers en WebP 512×512 transparente y menos de 100 KB, con su icono tray 96×96. WhatsApp te pide confirmar la adición, como siempre.

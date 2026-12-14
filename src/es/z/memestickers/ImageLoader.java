@@ -48,7 +48,7 @@ public class ImageLoader {
     private int downloadsSinceTrim = 0;
 
     public ImageLoader(Context ctx) {
-        dir = new File(ctx.getCacheDir(), "thumbs");
+        dir = new File(ctx.getCacheDir(), I18n.t("thumbs"));
         //noinspection ResultOfMethodCallIgnored
         dir.mkdirs();
         // ~1/8 de la memoria de la app, entre 8 y 32 MB.
@@ -73,7 +73,7 @@ public class ImageLoader {
     /** Miniatura a un tamaño destino (p. ej. 160 para portadas de tablero). */
     public void load(final String url, final ImageView view, final int maxSize) {
         if (url == null || url.isEmpty() || view == null) return;
-        final String key = url + "@" + maxSize;
+        final String key = url + I18n.t("@") + maxSize;
         view.setTag(key);
         Bitmap cached = mem.get(key);
         if (cached != null) {
@@ -172,7 +172,7 @@ public class ImageLoader {
     public void loadUri(final Context ctx, final String uriString,
                         final ImageView view) {
         if (uriString == null || uriString.isEmpty() || view == null) return;
-        final String key = "local:" + uriString;
+        final String key = I18n.t("local:") + uriString;
         view.setTag(key);
         Bitmap cached = mem.get(key);
         if (cached != null) {
@@ -301,7 +301,7 @@ public class ImageLoader {
     private static void writeAtomically(File target, byte[] data) {
         try {
             File tmp = new File(target.getParentFile(),
-                    target.getName() + "." + Thread.currentThread().getId() + ".tmp");
+                    target.getName() + I18n.t(".") + Thread.currentThread().getId() + I18n.t(".tmp"));
             FileOutputStream out = new FileOutputStream(tmp);
             out.write(data);
             out.close();
@@ -316,8 +316,8 @@ public class ImageLoader {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(15000);
         c.setReadTimeout(30000);
-        c.setRequestProperty("User-Agent", PinterestClient.WEB_UA);
-        c.setRequestProperty("Referer", Config.PINTEREST_BASE_URL);
+        c.setRequestProperty(I18n.t("User-Agent"), PinterestClient.WEB_UA);
+        c.setRequestProperty(I18n.t("Referer"), Config.PINTEREST_BASE_URL);
         int code = c.getResponseCode();
         if (code < 200 || code >= 300) {
             c.disconnect();
@@ -345,10 +345,10 @@ public class ImageLoader {
 
     private static String md5(String s) {
         try {
-            MessageDigest md = MessageDigest.getInstance("MD5");
-            byte[] d = md.digest(s.getBytes("UTF-8"));
+            MessageDigest md = MessageDigest.getInstance(I18n.t("MD5"));
+            byte[] d = md.digest(s.getBytes(I18n.t("UTF-8")));
             StringBuilder sb = new StringBuilder();
-            for (byte b : d) sb.append(String.format("%02x", b));
+            for (byte b : d) sb.append(String.format(I18n.t("%02x"), b));
             return sb.toString();
         } catch (Exception e) {
             return String.valueOf(Math.abs(s.hashCode()));

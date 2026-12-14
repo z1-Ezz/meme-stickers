@@ -83,7 +83,7 @@ public final class BoardListParser {
     /** Grupo 1 de la coincidencia más cercana al ancla, o cadena vacía. */
     private static String closestString(String window, Pattern pattern, int anchor) {
         Matcher m = pattern.matcher(window);
-        String best = "";
+        String best = I18n.t("");
         int bestDist = Integer.MAX_VALUE;
         while (m.find()) {
             int dist = Math.abs(m.start() - anchor);
@@ -92,7 +92,7 @@ public final class BoardListParser {
                 best = m.groupCount() >= 1 && m.group(1) != null ? m.group(1) : m.group();
             }
         }
-        return best == null ? "" : best;
+        return best == null ? I18n.t("") : best;
     }
 
     private static int closestInt(String window, Pattern pattern, int anchor) {
@@ -106,7 +106,7 @@ public final class BoardListParser {
 
     /** Desescapa lo básico de JSON: barras, comillas y secuencias unicode. */
     static String unescapeJson(String s) {
-        if (s == null) return "";
+        if (s == null) return I18n.t("");
         StringBuilder out = new StringBuilder();
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i);
@@ -131,9 +131,9 @@ public final class BoardListParser {
     }
 
     private static final Pattern[] CURRENT_USER_PATTERNS = {
-            Pattern.compile("\"(?:viewer|currentUser|current_user|me)\"\\s*:\\s*\\{[^}]{0,400}?\"username\"\\s*:\\s*\"([A-Za-z0-9_.-]+)\""),
-            Pattern.compile("\"profile_url\"\\s*:\\s*\"\\\\?/([A-Za-z0-9_.-]+)\\\\?/\""),
-            Pattern.compile("href=\"/([A-Za-z0-9_.-]+)/_saved/?\""),
+            Pattern.compile(I18n.t("\"(?:viewer|currentUser|current_user|me)\"\\s*:\\s*\\{[^}]{0,400}?\"username\"\\s*:\\s*\"([A-Za-z0-9_.-]+)\"")),
+            Pattern.compile(I18n.t("\"profile_url\"\\s*:\\s*\"\\\\?/([A-Za-z0-9_.-]+)\\\\?/\"")),
+            Pattern.compile(I18n.t("href=\"/([A-Za-z0-9_.-]+)/_saved/?\"")),
     };
 
     /**
@@ -142,7 +142,7 @@ public final class BoardListParser {
      * segmentos reservados de Pinterest.
      */
     public static String currentUsername(String text) {
-        if (text == null || text.isEmpty()) return "";
+        if (text == null || text.isEmpty()) return I18n.t("");
         for (Pattern pattern : CURRENT_USER_PATTERNS) {
             Matcher m = pattern.matcher(text);
             while (m.find()) {
@@ -150,14 +150,14 @@ public final class BoardListParser {
                 if (user != null && !BoardRef.isReserved(user)) return user;
             }
         }
-        return "";
+        return I18n.t("");
     }
 
     /** Usuario con más tableros en la lista (el dueño, si se mezclan). */
     public static String dominantUsername(List<BoardRef> boards) {
-        if (boards == null || boards.isEmpty()) return "";
+        if (boards == null || boards.isEmpty()) return I18n.t("");
         Map<String, Integer> counts = new HashMap<>();
-        String best = "";
+        String best = I18n.t("");
         int bestCount = 0;
         for (BoardRef b : boards) {
             if (b == null || b.username.isEmpty()) continue;

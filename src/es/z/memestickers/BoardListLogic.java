@@ -13,7 +13,7 @@ public final class BoardListLogic {
     private BoardListLogic() { }
 
     private static String clean(String s) {
-        return s == null ? "" : s.trim();
+        return s == null ? I18n.t("") : s.trim();
     }
 
     /**
@@ -32,10 +32,10 @@ public final class BoardListLogic {
     /** De dónde salió el usuario usado, para el diagnóstico. */
     public static String usernameSource(String account, String discovered,
                                         String boardUsername) {
-        if (!clean(account).isEmpty()) return "guardado";
-        if (!clean(discovered).isEmpty()) return "descubierto";
-        if (!clean(boardUsername).isEmpty()) return "tablero-en-uso";
-        return "ninguno";
+        if (!clean(account).isEmpty()) return I18n.t("guardado");
+        if (!clean(discovered).isEmpty()) return I18n.t("descubierto");
+        if (!clean(boardUsername).isEmpty()) return I18n.t("tablero-en-uso");
+        return I18n.t("ninguno");
     }
 
     /**
@@ -58,27 +58,27 @@ public final class BoardListLogic {
     /** Mensaje llano según el tipo de fallo. */
     public static String userMessage(String kind) {
         if (KIND_SESSION.equals(kind)) {
-            return "Tu sesión de Pinterest ha caducado. Vuelve a iniciar "
-                    + "sesión con tu correo y te muestro tus tableros; "
-                    + "lo ya cargado no se pierde.";
+            return I18n.t("Tu sesión de Pinterest ha caducado. Vuelve a iniciar ")
+                    + I18n.t("sesión con tu correo y te muestro tus tableros; ")
+                    + I18n.t("lo ya cargado no se pierde.");
         }
         if (KIND_RATE.equals(kind)) {
-            return "Pinterest está limitando las peticiones ahora mismo. "
-                    + "Espera un minuto y reintenta, o pega el enlace "
-                    + "del tablero que quieras usar.";
+            return I18n.t("Pinterest está limitando las peticiones ahora mismo. ")
+                    + I18n.t("Espera un minuto y reintenta, o pega el enlace ")
+                    + I18n.t("del tablero que quieras usar.");
         }
         if (KIND_NETWORK.equals(kind)) {
-            return "No se ha podido cargar la lista de tableros. "
-                    + "Revisa tu conexión, o pega el enlace del tablero "
-                    + "que quieras usar.";
+            return I18n.t("No se ha podido cargar la lista de tableros. ")
+                    + I18n.t("Revisa tu conexión, o pega el enlace del tablero ")
+                    + I18n.t("que quieras usar.");
         }
         if (KIND_PARSE.equals(kind)) {
-            return "Pinterest ha respondido, pero no he reconocido tus "
-                    + "tableros en su respuesta. Reintenta o pega el "
-                    + "enlace del tablero que quieras usar.";
+            return I18n.t("Pinterest ha respondido, pero no he reconocido tus ")
+                    + I18n.t("tableros en su respuesta. Reintenta o pega el ")
+                    + I18n.t("enlace del tablero que quieras usar.");
         }
-        return "Pinterest ha rechazado la lista de tableros. Reintenta "
-                + "o pega el enlace del tablero que quieras usar.";
+        return I18n.t("Pinterest ha rechazado la lista de tableros. Reintenta ")
+                + I18n.t("o pega el enlace del tablero que quieras usar.");
     }
 
     /** Diagnóstico copiable sin cookies ni datos sensibles. */
@@ -86,18 +86,18 @@ public final class BoardListLogic {
                                     boolean usernameDiscovered,
                                     List<String> attempts) {
         StringBuilder sb = new StringBuilder();
-        sb.append("Zticky · Tus tableros\n");
-        sb.append("tipo: ").append(kind == null ? "?" : kind).append('\n');
-        sb.append("http: ").append(httpCode > 0 ? httpCode : "sin respuesta")
+        sb.append(I18n.t("Zticky · Tus tableros\n"));
+        sb.append(I18n.t("tipo: ")).append(kind == null ? I18n.t("?") : kind).append('\n');
+        sb.append(I18n.t("http: ")).append(httpCode > 0 ? httpCode : I18n.t("sin respuesta"))
                 .append('\n');
-        sb.append("usuario: ").append(source == null ? "ninguno" : source)
-                .append(" (descubierto en sesión: ")
-                .append(usernameDiscovered ? "sí" : "no").append(")\n");
-        sb.append("intentos:");
+        sb.append(I18n.t("usuario: ")).append(source == null ? I18n.t("ninguno") : source)
+                .append(I18n.t(" (descubierto en sesión: "))
+                .append(usernameDiscovered ? I18n.t("sí") : I18n.t("no")).append(I18n.t(")\n"));
+        sb.append(I18n.t("intentos:"));
         if (attempts == null || attempts.isEmpty()) {
-            sb.append(" ninguno");
+            sb.append(I18n.t(" ninguno"));
         } else {
-            for (String a : attempts) sb.append("\n- ").append(a);
+            for (String a : attempts) sb.append(I18n.t("\n- ")).append(a);
         }
         return sb.toString();
     }

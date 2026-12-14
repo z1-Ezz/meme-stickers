@@ -60,7 +60,7 @@ public final class Config {
     public static final String GITHUB_RELEASES_URL = GITHUB_URL + "/releases";
 
     /** Versión instalada (debe coincidir con versionName del manifest). */
-    public static final String VERSION_NAME = "1.6.4";
+    public static final String VERSION_NAME = "1.7.0";
 
     /**
      * Última release pública en GitHub (API sin cuenta). La app la
@@ -72,10 +72,10 @@ public final class Config {
 
     /** Texto para compartir Zticky: breve, gratis y no comercial, sin datos personales. */
     public static String shareText() {
-        return "Zticky: convierte un tablero de Pinterest en carpetas de "
-                + "stickers de WhatsApp. Gratis y sin ánimo de lucro, creado por Z.\n"
-                + "Descárgala aquí: " + GITHUB_RELEASES_URL + "\n"
-                + "Código: " + GITHUB_URL;
+        return I18n.t("Zticky: convierte un tablero de Pinterest en carpetas de ")
+                + I18n.t("stickers de WhatsApp. Gratis y sin ánimo de lucro, creado por Z.\n")
+                + I18n.t("Descárgala aquí: ") + GITHUB_RELEASES_URL + I18n.t("\n")
+                + I18n.t("Código: ") + GITHUB_URL;
     }
 
     private Config() {

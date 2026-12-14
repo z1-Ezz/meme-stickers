@@ -6,7 +6,7 @@ import java.util.regex.Pattern;
 /** Extrae board_id y pin_count de JSON/HTML de Pinterest. Java puro. */
 public final class BoardInfoParser {
     public static class Info {
-        public String boardId = "";
+        public String boardId = I18n.t("");
         public int pinCount = 0;
     }
 
@@ -15,8 +15,8 @@ public final class BoardInfoParser {
     public static Info parse(String body, String username, String slug) {
         Info info = new Info();
         if (body == null || body.isEmpty()) return info;
-        String s = body.replace("\\/", "/").replace("\\u002F", "/");
-        String path = "/" + username + "/" + slug + "/";
+        String s = body.replace(I18n.t("\\/"), I18n.t("/")).replace(I18n.t("\\u002F"), I18n.t("/"));
+        String path = I18n.t("/") + username + I18n.t("/") + slug + I18n.t("/");
         // Ventanas alrededor de la URL del tablero: el objeto tablero
         // suele llevar id y pin_count cerca de su url.
         int from = 0;
@@ -37,23 +37,23 @@ public final class BoardInfoParser {
 
     private static String idIn(String s) {
         String[] patterns = {
-            "\"board_id\"\\s*:\\s*\"?(\\d{6,})\"?",
-            "\"boardId\"\\s*:\\s*\"?(\\d{6,})\"?",
-            "\"board\"\\s*:\\s*\\{[^}]{0,600}?\"id\"\\s*:\\s*\"?(\\d{6,})\"?",
-            "\"id\"\\s*:\\s*\"(\\d{12,})\"[^}]{0,800}?\"pin_count\"\\s*:",
-            "\"pin_count\"\\s*:\\s*\\d+[^}]{0,800}?\"id\"\\s*:\\s*\"(\\d{12,})\"",
-            "\"type\"\\s*:\\s*\"board\"[^}]{0,800}?\"id\"\\s*:\\s*\"(\\d{12,})\"",
-            "\"id\"\\s*:\\s*\"(\\d{12,})\"[^}]{0,800}?\"type\"\\s*:\\s*\"board\""
+            I18n.t("\"board_id\"\\s*:\\s*\"?(\\d{6,})\"?"),
+            I18n.t("\"boardId\"\\s*:\\s*\"?(\\d{6,})\"?"),
+            I18n.t("\"board\"\\s*:\\s*\\{[^}]{0,600}?\"id\"\\s*:\\s*\"?(\\d{6,})\"?"),
+            I18n.t("\"id\"\\s*:\\s*\"(\\d{12,})\"[^}]{0,800}?\"pin_count\"\\s*:"),
+            I18n.t("\"pin_count\"\\s*:\\s*\\d+[^}]{0,800}?\"id\"\\s*:\\s*\"(\\d{12,})\""),
+            I18n.t("\"type\"\\s*:\\s*\"board\"[^}]{0,800}?\"id\"\\s*:\\s*\"(\\d{12,})\""),
+            I18n.t("\"id\"\\s*:\\s*\"(\\d{12,})\"[^}]{0,800}?\"type\"\\s*:\\s*\"board\"")
         };
         for (String p : patterns) {
             Matcher m = Pattern.compile(p).matcher(s);
             if (m.find()) return m.group(1);
         }
-        return "";
+        return I18n.t("");
     }
 
     private static int pinCountIn(String s) {
-        Matcher m = Pattern.compile("\"pin_count\"\\s*:\\s*(\\d+)").matcher(s);
+        Matcher m = Pattern.compile(I18n.t("\"pin_count\"\\s*:\\s*(\\d+)")).matcher(s);
         if (!m.find()) return 0;
         try { return Integer.parseInt(m.group(1)); } catch (Exception e) { return 0; }
     }

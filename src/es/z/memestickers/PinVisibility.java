@@ -28,7 +28,7 @@ public final class PinVisibility {
      * exportadas, ◉ relleno = solo exportadas en gris.
      */
     public static String label(boolean onlyExported) {
-        return (onlyExported ? "◉" : "◎") + " Exportadas";
+        return (onlyExported ? I18n.t("◉") : I18n.t("◎")) + I18n.t(" Exportadas");
     }
 
     /** Resultado del filtrado: visibles + cuántas exportadas se ocultan. */

@@ -42,21 +42,21 @@ public class PinterestClient {
     }
 
     private BoardRef requireBoard() {
-        if (board == null) throw new IllegalStateException("sin-tablero");
+        if (board == null) throw new IllegalStateException(I18n.t("sin-tablero"));
         return board;
     }
 
     public BoardRef getBoard() { return board; }
     public static final String WEB_UA =
             "Mozilla/5.0 (Linux; Android 15; Pixel 8 Pro) AppleWebKit/537.36 " +
-            "(KHTML, like Gecko) Chrome/138.0.0.0 Mobile Safari/537.36";
+            I18n.t("(KHTML, like Gecko) Chrome/138.0.0.0 Mobile Safari/537.36");
 
     /** Hosts equivalentes de Pinterest para reintentar si uno corta (403/429). */
     private static final String[] HOSTS = {"www.pinterest.com", "es.pinterest.com"};
 
     public static class HttpError extends Exception {
         public final int code;
-        public HttpError(int code) { super("HTTP " + code); this.code = code; }
+        public HttpError(int code) { super(I18n.t("HTTP ") + code); this.code = code; }
     }
 
     /** Fallo de la lista de tableros, ya clasificado para la UI. */
@@ -65,7 +65,7 @@ public class PinterestClient {
         public final int httpCode;
         public final String diagnostic;
         public BoardsException(String kind, int httpCode, String diagnostic) {
-            super(kind + " HTTP " + httpCode);
+            super(kind + I18n.t(" HTTP ") + httpCode);
             this.kind = kind;
             this.httpCode = httpCode;
             this.diagnostic = diagnostic;
@@ -74,12 +74,12 @@ public class PinterestClient {
 
     public static class Page {
         public List<Pin> pins = new ArrayList<>();
-        public String nextBookmark = "";
+        public String nextBookmark = I18n.t("");
         public boolean end = false;
     }
 
     public static class BoardInfo {
-        public String boardId = "";
+        public String boardId = I18n.t("");
         public int pinCount = 0;
     }
 
@@ -93,29 +93,29 @@ public class PinterestClient {
      */
     static boolean hasAuthSession(String cookies) {
         if (cookies == null || cookies.isEmpty()) return false;
-        for (String part : cookies.split(";")) {
+        for (String part : cookies.split(I18n.t(";"))) {
             String t = part.trim();
             int eq = t.indexOf('=');
             if (eq <= 0) continue;
             String name = t.substring(0, eq);
-            String value = t.substring(eq + 1).trim().replace("\"", "");
-            if (value.isEmpty() || "0".equals(value) || "false".equalsIgnoreCase(value)) continue;
-            if ("_auth".equals(name) || "__Secure-s_a".equals(name)) return true;
+            String value = t.substring(eq + 1).trim().replace(I18n.t("\""), I18n.t(""));
+            if (value.isEmpty() || I18n.t("0").equals(value) || I18n.t("false").equalsIgnoreCase(value)) continue;
+            if (I18n.t("_auth").equals(name) || I18n.t("__Secure-s_a").equals(name)) return true;
         }
         return false;
     }
 
     /** Dominios donde Pinterest puede dejar las cookies de sesión. */
     private static final String[] COOKIE_HOSTS = {
-            "www.pinterest.com", "es.pinterest.com",
-            "pinterest.com", "api.pinterest.com"};
+            I18n.t("www.pinterest.com"), I18n.t("es.pinterest.com"),
+            I18n.t("pinterest.com"), I18n.t("api.pinterest.com")};
 
     /** Cookies de sesión si hay login real; null si no (no enviar anónimas). */
     private static String sessionCookies() {
         try {
             CookieManager cm = CookieManager.getInstance();
             for (String host : COOKIE_HOSTS) {
-                String cookies = cm.getCookie("https://" + host + "/");
+                String cookies = cm.getCookie(I18n.t("https://") + host + I18n.t("/"));
                 if (hasAuthSession(cookies)) return cookies;
             }
         } catch (Exception ignored) { }
@@ -137,25 +137,25 @@ public class PinterestClient {
      */
     public int verifySession() {
         if (sessionCookies() == null) {
-            lastVerifyDetail = "sin cookies de autenticación";
+            lastVerifyDetail = I18n.t("sin cookies de autenticación");
             return SESSION_NO;
         }
         try {
             String body = httpGetOnce(Config.PINTEREST_BASE_URL, false);
-            if (body != null && (body.contains("\"is_auth\":false")
-                    || body.contains("\"is_authenticated\":false"))) {
-                lastVerifyDetail = "cookies presentes pero Pinterest dice no autenticado";
+            if (body != null && (body.contains(I18n.t("\"is_auth\":false"))
+                    || body.contains(I18n.t("\"is_authenticated\":false")))) {
+                lastVerifyDetail = I18n.t("cookies presentes pero Pinterest dice no autenticado");
                 return SESSION_NO;
             }
-            lastVerifyDetail = "sesión verificada (HTTP 200 autenticado)";
+            lastVerifyDetail = I18n.t("sesión verificada (HTTP 200 autenticado)");
             return SESSION_OK;
         } catch (HttpError e) {
-            lastVerifyDetail = "verificación HTTP " + e.code;
+            lastVerifyDetail = I18n.t("verificación HTTP ") + e.code;
             if (e.code == 401) return SESSION_NO;
             if (e.code == 403 || e.code == 429) return SESSION_CUT;
             return SESSION_RETRY;
         } catch (Exception e) {
-            lastVerifyDetail = "verificación sin respuesta (red)";
+            lastVerifyDetail = I18n.t("verificación sin respuesta (red)");
             return SESSION_RETRY;
         }
     }
@@ -168,7 +168,7 @@ public class PinterestClient {
     /** Diagnóstico sin datos sensibles: ¿hay cookie de auth en algún dominio? */
     public static boolean hasAuthCookies() { return sessionCookies() != null; }
 
-    private volatile String lastVerifyDetail = "sin verificar";
+    private volatile String lastVerifyDetail = I18n.t("sin verificar");
 
     public String lastVerifyDetail() { return lastVerifyDetail; }
 
@@ -177,13 +177,13 @@ public class PinterestClient {
         try {
             CookieManager cm = CookieManager.getInstance();
             for (String host : COOKIE_HOSTS) {
-                String cookies = cm.getCookie("https://" + host + "/");
+                String cookies = cm.getCookie(I18n.t("https://") + host + I18n.t("/"));
                 if (cookies == null) continue;
-                for (String part : cookies.split(";")) {
-                    String name = part.trim().split("=", 2)[0];
+                for (String part : cookies.split(I18n.t(";"))) {
+                    String name = part.trim().split(I18n.t("="), 2)[0];
                     if (!name.isEmpty()) {
-                        cm.setCookie("https://" + host + "/",
-                                name + "=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/");
+                        cm.setCookie(I18n.t("https://") + host + I18n.t("/"),
+                                name + I18n.t("=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/"));
                     }
                 }
             }
@@ -224,12 +224,12 @@ public class PinterestClient {
 
     /** Cambia www.pinterest.com por es.pinterest.com y viceversa. */
     static String swapHost(String url) {
-        if (url == null) return "";
-        if (url.contains("//" + HOSTS[0] + "/")) {
-            return url.replace("//" + HOSTS[0] + "/", "//" + HOSTS[1] + "/");
+        if (url == null) return I18n.t("");
+        if (url.contains(I18n.t("//") + HOSTS[0] + I18n.t("/"))) {
+            return url.replace(I18n.t("//") + HOSTS[0] + I18n.t("/"), I18n.t("//") + HOSTS[1] + I18n.t("/"));
         }
-        if (url.contains("//" + HOSTS[1] + "/")) {
-            return url.replace("//" + HOSTS[1] + "/", "//" + HOSTS[0] + "/");
+        if (url.contains(I18n.t("//") + HOSTS[1] + I18n.t("/"))) {
+            return url.replace(I18n.t("//") + HOSTS[1] + I18n.t("/"), I18n.t("//") + HOSTS[0] + I18n.t("/"));
         }
         return url;
     }
@@ -244,33 +244,33 @@ public class PinterestClient {
         c.setConnectTimeout(15000);
         c.setReadTimeout(25000);
         c.setInstanceFollowRedirects(true);
-        c.setRequestProperty("User-Agent", WEB_UA);
-        c.setRequestProperty("Accept-Language", "es-ES,es;q=0.9");
-        c.setRequestProperty("Referer", sourceUrl != null
-                ? Config.PINTEREST_BASE_URL.replaceAll("/$", "") + sourceUrl
+        c.setRequestProperty(I18n.t("User-Agent"), WEB_UA);
+        c.setRequestProperty(I18n.t("Accept-Language"), I18n.t("es-ES,es;q=0.9"));
+        c.setRequestProperty(I18n.t("Referer"), sourceUrl != null
+                ? Config.PINTEREST_BASE_URL.replaceAll(I18n.t("/$"), I18n.t("")) + sourceUrl
                 : board != null ? board.pageUrl()
                 : Config.PINTEREST_BASE_URL);
         if (json) {
-            c.setRequestProperty("Accept", "application/json, text/javascript, */*; q=0.01");
-            c.setRequestProperty("X-Requested-With", "XMLHttpRequest");
-            c.setRequestProperty("x-pinterest-pws-handler",
-                    handler != null ? handler : "www/[username]/[slug].js");
-            c.setRequestProperty("x-pinterest-source-url",
+            c.setRequestProperty(I18n.t("Accept"), I18n.t("application/json, text/javascript, */*; q=0.01"));
+            c.setRequestProperty(I18n.t("X-Requested-With"), I18n.t("XMLHttpRequest"));
+            c.setRequestProperty(I18n.t("x-pinterest-pws-handler"),
+                    handler != null ? handler : I18n.t("www/[username]/[slug].js"));
+            c.setRequestProperty(I18n.t("x-pinterest-source-url"),
                     sourceUrl != null ? sourceUrl
-                            : board != null ? board.boardPath() : "/");
-            c.setRequestProperty("x-pinterest-appstate", "active");
+                            : board != null ? board.boardPath() : I18n.t("/"));
+            c.setRequestProperty(I18n.t("x-pinterest-appstate"), I18n.t("active"));
         } else {
-            c.setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
+            c.setRequestProperty(I18n.t("Accept"), I18n.t("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"));
         }
         // Solo se mandan cookies si hay sesión autenticada de verdad:
         // las anónimas que deja el WebView pueden provocar rechazo.
         String cookies = sessionCookies();
         if (cookies != null) {
-            c.setRequestProperty("Cookie", cookies);
-            for (String part : cookies.split(";")) {
+            c.setRequestProperty(I18n.t("Cookie"), cookies);
+            for (String part : cookies.split(I18n.t(";"))) {
                 String t = part.trim();
-                if (t.startsWith("csrftoken=")) {
-                    c.setRequestProperty("x-csrftoken", t.substring("csrftoken=".length()));
+                if (t.startsWith(I18n.t("csrftoken="))) {
+                    c.setRequestProperty(I18n.t("x-csrftoken"), t.substring(I18n.t("csrftoken=").length()));
                 }
             }
         }
@@ -297,12 +297,12 @@ public class PinterestClient {
     private String resourceUrl(String resource, JSONObject options, String sourceUrl)
             throws Exception {
         JSONObject data = new JSONObject();
-        data.put("options", options);
-        data.put("context", new JSONObject());
-        return Config.PINTEREST_BASE_URL + "resource/" + resource + "/get/?source_url="
-                + URLEncoder.encode(sourceUrl, "UTF-8")
-                + "&data=" + URLEncoder.encode(data.toString(), "UTF-8")
-                + "&_=" + System.currentTimeMillis();
+        data.put(I18n.t("options"), options);
+        data.put(I18n.t("context"), new JSONObject());
+        return Config.PINTEREST_BASE_URL + I18n.t("resource/") + resource + I18n.t("/get/?source_url=")
+                + URLEncoder.encode(sourceUrl, I18n.t("UTF-8"))
+                + I18n.t("&data=") + URLEncoder.encode(data.toString(), I18n.t("UTF-8"))
+                + I18n.t("&_=") + System.currentTimeMillis();
     }
 
     // ---------- RSS (25 recientes) ----------
@@ -315,11 +315,11 @@ public class PinterestClient {
     static List<Pin> parseRss(String xml) {
         List<Pin> out = new ArrayList<>();
         if (xml == null) return out;
-        Matcher items = Pattern.compile("<item>(.*?)</item>", Pattern.DOTALL).matcher(xml);
-        Pattern linkP = Pattern.compile("<link>(.*?)</link>", Pattern.DOTALL);
-        Pattern dateP = Pattern.compile("<pubDate>(.*?)</pubDate>", Pattern.DOTALL);
-        Pattern imgP = Pattern.compile("https?://i\\.pinimg\\.com/[^\"'\\s<>]+");
-        Pattern pinIdP = Pattern.compile("/pin/(\\d+)");
+        Matcher items = Pattern.compile(I18n.t("<item>(.*?)</item>"), Pattern.DOTALL).matcher(xml);
+        Pattern linkP = Pattern.compile(I18n.t("<link>(.*?)</link>"), Pattern.DOTALL);
+        Pattern dateP = Pattern.compile(I18n.t("<pubDate>(.*?)</pubDate>"), Pattern.DOTALL);
+        Pattern imgP = Pattern.compile(I18n.t("https?://i\\.pinimg\\.com/[^\"'\\s<>]+"));
+        Pattern pinIdP = Pattern.compile(I18n.t("/pin/(\\d+)"));
         while (items.find()) {
             String item = items.group(1);
             Matcher im = imgP.matcher(unescape(item));
@@ -327,11 +327,11 @@ public class PinterestClient {
             String img = im.group();
             Pin p = new Pin();
             Matcher lm = linkP.matcher(item);
-            String link = lm.find() ? unescape(lm.group(1).trim()) : "";
+            String link = lm.find() ? unescape(lm.group(1).trim()) : I18n.t("");
             Matcher idm = pinIdP.matcher(link);
-            p.id = idm.find() ? idm.group(1) : ""; // sin id: identidad por imagen
-            p.thumbUrl = resizePinimg(img, "474x");
-            p.fullUrl = resizePinimg(img, "736x");
+            p.id = idm.find() ? idm.group(1) : I18n.t(""); // sin id: identidad por imagen
+            p.thumbUrl = resizePinimg(img, I18n.t("474x"));
+            p.fullUrl = resizePinimg(img, I18n.t("736x"));
             Matcher dm = dateP.matcher(item);
             if (dm.find()) p.createdAt = parseDate(unescape(dm.group(1).trim()));
             out.add(p);
@@ -341,14 +341,14 @@ public class PinterestClient {
     }
 
     private static String unescape(String s) {
-        return s.replace("&amp;", "&").replace("&quot;", "\"")
-                .replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">");
+        return s.replace(I18n.t("&amp;"), I18n.t("&")).replace(I18n.t("&quot;"), I18n.t("\""))
+                .replace(I18n.t("&#39;"), I18n.t("'")).replace(I18n.t("&lt;"), I18n.t("<")).replace(I18n.t("&gt;"), I18n.t(">"));
     }
 
     /** Cambia el segmento de tamaño de una URL pinimg (236x, 474x, 736x, originals…). */
     static String resizePinimg(String url, String size) {
-        if (url == null) return "";
-        return url.replaceFirst("i\\.pinimg\\.com/[^/]+/", "i.pinimg.com/" + size + "/");
+        if (url == null) return I18n.t("");
+        return url.replaceFirst(I18n.t("i\\.pinimg\\.com/[^/]+/"), I18n.t("i.pinimg.com/") + size + I18n.t("/"));
     }
 
     // ---------- Tablero y paginación ----------
@@ -358,23 +358,23 @@ public class PinterestClient {
         BoardInfo info = new BoardInfo();
         // 0) Id ya conocido del tablero elegido (p. ej. venido de la
         // lista de tableros). Sin respaldos de ningún tablero concreto.
-        if (board.boardId != null && board.boardId.matches("\\d+")) {
+        if (board.boardId != null && board.boardId.matches(I18n.t("\\d+"))) {
             info.boardId = board.boardId;
         }
         HttpError lastError = null;
         // 1) BoardResource con dos field_set; parseo JSON y regex.
-        for (String fieldSet : new String[]{"detailed", "grid_item"}) {
+        for (String fieldSet : new String[]{I18n.t("detailed"), I18n.t("grid_item")}) {
             if (!info.boardId.isEmpty() && info.pinCount > 0) break;
             try {
                 JSONObject options = new JSONObject();
-                options.put("username", board.username);
-                options.put("slug", board.slug);
-                options.put("field_set_key", fieldSet);
-                String body = httpGet(resourceUrl("BoardResource", options), true);
+                options.put(I18n.t("username"), board.username);
+                options.put(I18n.t("slug"), board.slug);
+                options.put(I18n.t("field_set_key"), fieldSet);
+                String body = httpGet(resourceUrl(I18n.t("BoardResource"), options), true);
                 JSONObject found = findBoardObject(new JSONObject(body));
                 if (found != null) {
-                    if (info.boardId.isEmpty()) info.boardId = found.optString("id", "");
-                    if (info.pinCount == 0) info.pinCount = found.optInt("pin_count", 0);
+                    if (info.boardId.isEmpty()) info.boardId = found.optString(I18n.t("id"), I18n.t(""));
+                    if (info.pinCount == 0) info.pinCount = found.optInt(I18n.t("pin_count"), 0);
                 }
                 BoardInfoParser.Info parsed = BoardInfoParser.parse(
                         body, board.username, board.slug);
@@ -389,7 +389,7 @@ public class PinterestClient {
         // login sin id, se prueba el otro host.
         if (info.boardId.isEmpty() || info.pinCount == 0) {
             String[] pages = {board.pageUrl(),
-                    "https://es.pinterest.com" + board.boardPath()};
+                    I18n.t("https://es.pinterest.com") + board.boardPath()};
             for (String page : pages) {
                 if (!info.boardId.isEmpty() && info.pinCount > 0) break;
                 try {
@@ -412,10 +412,10 @@ public class PinterestClient {
     private JSONObject findBoardObject(Object node) {
         if (node instanceof JSONObject) {
             JSONObject o = (JSONObject) node;
-            if (o.has("pin_count") && o.has("id")
-                    && o.optString("id", "").matches("\\d+")) {
-                String url = o.optString("url", "");
-                String name = o.optString("name", "");
+            if (o.has(I18n.t("pin_count")) && o.has(I18n.t("id"))
+                    && o.optString(I18n.t("id"), I18n.t("")).matches(I18n.t("\\d+"))) {
+                String url = o.optString(I18n.t("url"), I18n.t(""));
+                String name = o.optString(I18n.t("name"), I18n.t(""));
                 // El tablero puede traer images de portada: no excluirlo.
                 // Exigir que parezca ESTE tablero si trae url/nombre.
                 boolean urlOk = url.isEmpty() || url.contains(board.boardPath());
@@ -442,54 +442,54 @@ public class PinterestClient {
     public Page fetchPage(String boardId, String bookmark) throws Exception {
         requireBoard();
         JSONObject options = new JSONObject();
-        options.put("board_id", boardId);
-        options.put("board_url", board.boardPath());
-        options.put("field_set_key", "react_grid_pin");
-        options.put("filter_section_pins", true);
-        options.put("sort", "default");
-        options.put("layout", "default");
-        options.put("page_size", 50);
-        options.put("redux_normalize_feed", true);
+        options.put(I18n.t("board_id"), boardId);
+        options.put(I18n.t("board_url"), board.boardPath());
+        options.put(I18n.t("field_set_key"), I18n.t("react_grid_pin"));
+        options.put(I18n.t("filter_section_pins"), true);
+        options.put(I18n.t("sort"), I18n.t("default"));
+        options.put(I18n.t("layout"), I18n.t("default"));
+        options.put(I18n.t("page_size"), 50);
+        options.put(I18n.t("redux_normalize_feed"), true);
         if (bookmark != null && !bookmark.isEmpty()) {
             JSONArray bm = new JSONArray();
             bm.put(bookmark);
-            options.put("bookmarks", bm);
+            options.put(I18n.t("bookmarks"), bm);
         }
-        String body = httpGet(resourceUrl("BoardFeedResource", options), true);
+        String body = httpGet(resourceUrl(I18n.t("BoardFeedResource"), options), true);
         return parsePage(body);
     }
 
     static Page parsePage(String body) throws Exception {
         Page page = new Page();
         JSONObject root = new JSONObject(body);
-        JSONObject rr = root.optJSONObject("resource_response");
-        Object data = rr != null ? rr.opt("data") : null;
+        JSONObject rr = root.optJSONObject(I18n.t("resource_response"));
+        Object data = rr != null ? rr.opt(I18n.t("data")) : null;
         Set<String> seen = new HashSet<>();
         collectPins(data != null ? data : root, page.pins, seen);
         if (page.pins.isEmpty() && data != null) collectPins(root, page.pins, seen);
         PinMerge.dedupe(page.pins);
 
-        String bm = "";
+        String bm = I18n.t("");
         if (rr != null) {
-            bm = bookmarkOf(rr.opt("bookmark"));
-            if (bm.isEmpty()) bm = bookmarkOf(rr.opt("bookmarks"));
+            bm = bookmarkOf(rr.opt(I18n.t("bookmark")));
+            if (bm.isEmpty()) bm = bookmarkOf(rr.opt(I18n.t("bookmarks")));
         }
         if (bm.isEmpty()) {
-            JSONObject res = root.optJSONObject("resource");
-            JSONObject opts = res != null ? res.optJSONObject("options") : null;
-            if (opts != null) bm = bookmarkOf(opts.opt("bookmarks"));
+            JSONObject res = root.optJSONObject(I18n.t("resource"));
+            JSONObject opts = res != null ? res.optJSONObject(I18n.t("options")) : null;
+            if (opts != null) bm = bookmarkOf(opts.opt(I18n.t("bookmarks")));
         }
         page.nextBookmark = bm;
-        page.end = bm.isEmpty() || "-end-".equals(bm);
+        page.end = bm.isEmpty() || I18n.t("-end-").equals(bm);
         return page;
     }
 
     private static String bookmarkOf(Object v) {
         if (v instanceof String) return (String) v;
         if (v instanceof JSONArray && ((JSONArray) v).length() > 0) {
-            return ((JSONArray) v).optString(0, "");
+            return ((JSONArray) v).optString(0, I18n.t(""));
         }
-        return "";
+        return I18n.t("");
     }
 
     /** Recorre el JSON y extrae objetos pin con imagen pinimg, en cualquier forma. */
@@ -517,29 +517,29 @@ public class PinterestClient {
     }
 
     private static Pin asPin(JSONObject o) {
-        String full = "", thumb = "";
-        JSONObject images = o.optJSONObject("images");
+        String full = I18n.t(""), thumb = I18n.t("");
+        JSONObject images = o.optJSONObject(I18n.t("images"));
         if (images != null) {
-            full = imageUrl(images, "orig", "736x", "474x", "236x");
-            thumb = imageUrl(images, "474x", "236x", "736x", "orig");
+            full = imageUrl(images, I18n.t("orig"), I18n.t("736x"), I18n.t("474x"), I18n.t("236x"));
+            thumb = imageUrl(images, I18n.t("474x"), I18n.t("236x"), I18n.t("736x"), I18n.t("orig"));
         }
         if (full.isEmpty()) {
-            String u = o.optString("image_url", "");
-            if (u.contains("pinimg.com")) { full = resizePinimg(u, "736x"); thumb = resizePinimg(u, "474x"); }
+            String u = o.optString(I18n.t("image_url"), I18n.t(""));
+            if (u.contains(I18n.t("pinimg.com"))) { full = resizePinimg(u, I18n.t("736x")); thumb = resizePinimg(u, I18n.t("474x")); }
         }
-        if (full.isEmpty() || !full.contains("pinimg.com")) return null;
-        String type = o.optString("type", "");
-        String id = o.optString("id", "");
+        if (full.isEmpty() || !full.contains(I18n.t("pinimg.com"))) return null;
+        String type = o.optString(I18n.t("type"), I18n.t(""));
+        String id = o.optString(I18n.t("id"), I18n.t(""));
         // Evitar objetos que no sean pines (tableros, historias, avatares…):
         // si trae tipo y no es pin, fuera; sin tipo, exigir id numérico.
-        if (!type.isEmpty() && !"pin".equals(type)) return null;
-        if (type.isEmpty() && !id.matches("\\d+")) return null;
+        if (!type.isEmpty() && !I18n.t("pin").equals(type)) return null;
+        if (type.isEmpty() && !id.matches(I18n.t("\\d+"))) return null;
         Pin p = new Pin();
         p.id = id; // sin id: identidad por imagen normalizada
         p.fullUrl = full;
-        p.thumbUrl = thumb.isEmpty() ? resizePinimg(full, "474x") : thumb;
-        Object created = o.opt("created_at");
-        if (created == null) created = o.opt("createdAt");
+        p.thumbUrl = thumb.isEmpty() ? resizePinimg(full, I18n.t("474x")) : thumb;
+        Object created = o.opt(I18n.t("created_at"));
+        if (created == null) created = o.opt(I18n.t("createdAt"));
         if (created instanceof Number) {
             long v = ((Number) created).longValue();
             p.createdAt = v < 100000000000L ? v * 1000L : v;
@@ -553,11 +553,11 @@ public class PinterestClient {
         for (String s : sizes) {
             JSONObject im = images.optJSONObject(s);
             if (im != null) {
-                String u = im.optString("url", "");
+                String u = im.optString(I18n.t("url"), I18n.t(""));
                 if (!u.isEmpty()) return u;
             }
         }
-        return "";
+        return I18n.t("");
     }
 
     // ---------- Lista de tableros de la cuenta ----------
@@ -572,21 +572,21 @@ public class PinterestClient {
         try {
             String body = httpGet(Config.PINTEREST_BASE_URL, false);
             String user = BoardListParser.currentUsername(body);
-            attempts.add("home: HTTP 200, usuario "
-                    + (user.isEmpty() ? "no encontrado" : "encontrado"));
+            attempts.add(I18n.t("home: HTTP 200, usuario ")
+                    + (user.isEmpty() ? I18n.t("no encontrado") : I18n.t("encontrado")));
             if (!user.isEmpty()) return user;
         } catch (Exception e) {
-            noteFailure(attempts, codes, flags, "home", e);
+            noteFailure(attempts, codes, flags, I18n.t("home"), e);
         }
         try {
-            String body = httpGet(Config.PINTEREST_BASE_URL + "_saved/", false);
+            String body = httpGet(Config.PINTEREST_BASE_URL + I18n.t("_saved/"), false);
             String user = BoardListParser.currentUsername(body);
-            attempts.add("_saved: HTTP 200, usuario "
-                    + (user.isEmpty() ? "no encontrado" : "encontrado"));
+            attempts.add(I18n.t("_saved: HTTP 200, usuario ")
+                    + (user.isEmpty() ? I18n.t("no encontrado") : I18n.t("encontrado")));
             return user;
         } catch (Exception e) {
-            noteFailure(attempts, codes, flags, "_saved", e);
-            return "";
+            noteFailure(attempts, codes, flags, I18n.t("_saved"), e);
+            return I18n.t("");
         }
     }
 
@@ -595,20 +595,20 @@ public class PinterestClient {
                                     boolean[] flags, String what, Exception e) {
         if (e instanceof HttpError) {
             int code = ((HttpError) e).code;
-            attempts.add(what + ": HTTP " + code);
+            attempts.add(what + I18n.t(": HTTP ") + code);
             if (code == 401 || code == 403) codes[0] = code;
             else if (code == 429) codes[1] = code;
             else codes[2] = code;
         } else {
-            attempts.add(what + ": sin respuesta (red)");
+            attempts.add(what + I18n.t(": sin respuesta (red)"));
             flags[0] = true;
         }
     }
 
     /** Usuario de la sesión descubierta en la última lista de tableros. */
-    private volatile String discoveredUsername = "";
-    private volatile String boardsUsername = "";
-    private volatile String boardsResource = "";
+    private volatile String discoveredUsername = I18n.t("");
+    private volatile String boardsUsername = I18n.t("");
+    private volatile String boardsResource = I18n.t("");
 
     public String discoveredUsername() { return discoveredUsername; }
 
@@ -629,9 +629,9 @@ public class PinterestClient {
         List<String> attempts = new ArrayList<>();
         int[] codes = new int[3]; // sesión, límite, otro HTTP
         boolean[] flags = new boolean[2]; // red, parseo vacío
-        String account = username == null ? "" : username.trim();
+        String account = username == null ? I18n.t("") : username.trim();
         String discovered = account.isEmpty()
-                ? discoverUsername(attempts, codes, flags) : "";
+                ? discoverUsername(attempts, codes, flags) : I18n.t("");
         String user = BoardListLogic.resolveUsername(
                 account, discovered, fallbackUsername);
         String source = BoardListLogic.usernameSource(
@@ -641,10 +641,10 @@ public class PinterestClient {
 
         if (user.isEmpty()) {
             try {
-                String html = httpGet(Config.PINTEREST_BASE_URL + "_saved/", false);
-                List<BoardRef> boards = BoardListParser.parse(html, "");
-                attempts.add("_saved lista: HTTP 200, " + boards.size()
-                        + " tableros");
+                String html = httpGet(Config.PINTEREST_BASE_URL + I18n.t("_saved/"), false);
+                List<BoardRef> boards = BoardListParser.parse(html, I18n.t(""));
+                attempts.add(I18n.t("_saved lista: HTTP 200, ") + boards.size()
+                        + I18n.t(" tableros"));
                 if (!boards.isEmpty()) {
                     discoveredUsername = BoardListParser.dominantUsername(boards);
                     boardsUsername = discoveredUsername;
@@ -652,30 +652,30 @@ public class PinterestClient {
                 }
                 flags[1] = true;
             } catch (Exception e) {
-                noteFailure(attempts, codes, flags, "_saved lista", e);
+                noteFailure(attempts, codes, flags, I18n.t("_saved lista"), e);
             }
             throw boardsError(codes, flags, source, attempts);
         }
 
         String[] resources = boardsResource.isEmpty()
-                ? new String[]{"BoardsResource", "UserBoardsResource",
-                        "ProfileBoardsResource", "BoardsFeedResource"}
-                : new String[]{boardsResource, "BoardsResource",
-                        "UserBoardsResource", "ProfileBoardsResource",
-                        "BoardsFeedResource"};
+                ? new String[]{I18n.t("BoardsResource"), I18n.t("UserBoardsResource"),
+                        I18n.t("ProfileBoardsResource"), I18n.t("BoardsFeedResource")}
+                : new String[]{boardsResource, I18n.t("BoardsResource"),
+                        I18n.t("UserBoardsResource"), I18n.t("ProfileBoardsResource"),
+                        I18n.t("BoardsFeedResource")};
         for (String resource : resources) {
             try {
                 JSONObject options = new JSONObject();
-                options.put("username", user);
-                options.put("field_set_key", "grid_item");
-                options.put("page_size", 100);
-                options.put("sort", "last_pinned_to");
+                options.put(I18n.t("username"), user);
+                options.put(I18n.t("field_set_key"), I18n.t("grid_item"));
+                options.put(I18n.t("page_size"), 100);
+                options.put(I18n.t("sort"), I18n.t("last_pinned_to"));
                 String body = httpGet(resourceUrl(resource, options,
-                        "/" + user + "/"), true,
-                        "/" + user + "/", "www/[username].js");
+                        I18n.t("/") + user + I18n.t("/")), true,
+                        I18n.t("/") + user + I18n.t("/"), I18n.t("www/[username].js"));
                 List<BoardRef> boards = BoardListParser.parse(body, user);
-                attempts.add(resource + ": HTTP 200, " + boards.size()
-                        + " tableros");
+                attempts.add(resource + I18n.t(": HTTP 200, ") + boards.size()
+                        + I18n.t(" tableros"));
                 if (!boards.isEmpty()) {
                     boardsResource = resource;
                     return boards;
@@ -687,16 +687,16 @@ public class PinterestClient {
         }
         // HTML del perfil y de guardados: también sirve sin sesión si el
         // usuario viene del tablero en uso (tableros públicos).
-        for (String path : new String[]{user + "/", user + "/_saved/"}) {
+        for (String path : new String[]{user + I18n.t("/"), user + I18n.t("/_saved/")}) {
             try {
                 String html = httpGet(Config.PINTEREST_BASE_URL + path, false);
                 List<BoardRef> boards = BoardListParser.parse(html, user);
-                attempts.add("perfil " + path + ": HTTP 200, "
-                        + boards.size() + " tableros");
+                attempts.add(I18n.t("perfil ") + path + I18n.t(": HTTP 200, ")
+                        + boards.size() + I18n.t(" tableros"));
                 if (!boards.isEmpty()) return boards;
                 flags[1] = true;
             } catch (Exception e) {
-                noteFailure(attempts, codes, flags, "perfil " + path, e);
+                noteFailure(attempts, codes, flags, I18n.t("perfil ") + path, e);
             }
         }
         throw boardsError(codes, flags, source, attempts);
@@ -715,21 +715,21 @@ public class PinterestClient {
     // ---------- Fechas ----------
 
     private static final String[] DATE_PATTERNS = {
-            "EEE, dd MMM yyyy HH:mm:ss Z",
-            "EEE, dd MMM yyyy HH:mm:ss zzz",
-            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
-            "yyyy-MM-dd'T'HH:mm:ss'Z'",
-            "yyyy-MM-dd'T'HH:mm:ssXXX",
-            "yyyy-MM-dd'T'HH:mm:ss",
-            "yyyy-MM-dd HH:mm:ss",
-            "yyyy-MM-dd",
+            I18n.t("EEE, dd MMM yyyy HH:mm:ss Z"),
+            I18n.t("EEE, dd MMM yyyy HH:mm:ss zzz"),
+            I18n.t("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"),
+            I18n.t("yyyy-MM-dd'T'HH:mm:ss'Z'"),
+            I18n.t("yyyy-MM-dd'T'HH:mm:ssXXX"),
+            I18n.t("yyyy-MM-dd'T'HH:mm:ss"),
+            I18n.t("yyyy-MM-dd HH:mm:ss"),
+            I18n.t("yyyy-MM-dd"),
     };
 
     static long parseDate(String s) {
         if (s == null) return 0L;
         s = s.trim();
         if (s.isEmpty()) return 0L;
-        if (s.matches("\\d+")) {
+        if (s.matches(I18n.t("\\d+"))) {
             long v = Long.parseLong(s);
             return v < 100000000000L ? v * 1000L : v;
         }

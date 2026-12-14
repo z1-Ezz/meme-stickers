@@ -64,8 +64,8 @@ public class GifImporter {
         String url = LinkParser.extractFirstUrl(text);
         if (url == null) {
             throw new ImportException(
-                    "No he encontrado ningún enlace. Pega un enlace de Twitter/X, "
-                            + "un .gif o un .mp4.");
+                    I18n.t("No he encontrado ningún enlace. Pega un enlace de Twitter/X, ")
+                            + I18n.t("un .gif o un .mp4."));
         }
         GifIndex.Item existing = library.findBySource(url);
         if (existing != null) {
@@ -76,10 +76,10 @@ public class GifImporter {
         }
         String mediaUrl = url;
         if (LinkParser.directKind(url) == LinkParser.KIND_X_STATUS) {
-            if (progress != null) progress.onProgress("Resolviendo el enlace de X…");
+            if (progress != null) progress.onProgress(I18n.t("Resolviendo el enlace de X…"));
             mediaUrl = resolveX(LinkParser.statusId(url));
         }
-        if (progress != null) progress.onProgress("Descargando el GIF…");
+        if (progress != null) progress.onProgress(I18n.t("Descargando el GIF…"));
         byte[] data = download(mediaUrl);
         int kind = LinkParser.sniffKind(data);
         if (kind == LinkParser.KIND_UNKNOWN) {
@@ -92,10 +92,10 @@ public class GifImporter {
         }
         if (kind == LinkParser.KIND_UNKNOWN) {
             throw new ImportException(
-                    "Ese enlace no apunta a un GIF ni a un vídeo que pueda convertir. "
-                            + "Prueba con un post de X con GIF/vídeo o un enlace directo .gif/.mp4.");
+                    I18n.t("Ese enlace no apunta a un GIF ni a un vídeo que pueda convertir. ")
+                            + I18n.t("Prueba con un post de X con GIF/vídeo o un enlace directo .gif/.mp4."));
         }
-        if (progress != null) progress.onProgress("Convirtiendo a sticker animado…");
+        if (progress != null) progress.onProgress(I18n.t("Convirtiendo a sticker animado…"));
         return convertAndStore(url, data, kind);
     }
 
@@ -113,19 +113,19 @@ public class GifImporter {
             return result;
         }
         if (data == null || data.length == 0) {
-            throw new ImportException("Ese archivo local está vacío o ya no existe.");
+            throw new ImportException(I18n.t("Ese archivo local está vacío o ya no existe."));
         }
         if (data.length > MAX_DOWNLOAD_BYTES) {
             throw new ImportException(
-                    "Ese archivo es demasiado grande para convertirlo (más de 40 MB).");
+                    I18n.t("Ese archivo es demasiado grande para convertirlo (más de 40 MB)."));
         }
         int kind = LinkParser.sniffKind(data);
         if (kind == LinkParser.KIND_UNKNOWN) kind = kindHint;
         if (kind != LinkParser.KIND_GIF && kind != LinkParser.KIND_VIDEO) {
             throw new ImportException(
-                    "Ese archivo local no es un GIF ni un vídeo que pueda convertir.");
+                    I18n.t("Ese archivo local no es un GIF ni un vídeo que pueda convertir."));
         }
-        if (progress != null) progress.onProgress("Convirtiendo a sticker animado…");
+        if (progress != null) progress.onProgress(I18n.t("Convirtiendo a sticker animado…"));
         return convertAndStore(sourceKey, data, kind);
     }
 
@@ -136,20 +136,20 @@ public class GifImporter {
         // 1) Endpoint syndication del widget oficial de X.
         try {
             String json = new String(download(
-                    "https://cdn.syndication.twimg.com/tweet-result?id=" + statusId
-                            + "&lang=en&token=" + LinkParser.syndicationToken(statusId)),
+                    I18n.t("https://cdn.syndication.twimg.com/tweet-result?id=") + statusId
+                            + I18n.t("&lang=en&token=") + LinkParser.syndicationToken(statusId)),
                     StandardCharsets.UTF_8);
             LinkParser.Variant v = LinkParser.chooseVariant(
                     LinkParser.parseSyndicationVariants(json));
             if (v != null) return v.url;
-            if (json.contains("\"id_str\"")) sawTweetWithoutVideo = true;
+            if (json.contains(I18n.t("\"id_str\""))) sawTweetWithoutVideo = true;
         } catch (ImportException ignored) {
             // Siguiente vía.
         }
         // 2) api.fxtwitter.com como fallback público.
         try {
             String json = new String(download(
-                    "https://api.fxtwitter.com/status/" + statusId),
+                    I18n.t("https://api.fxtwitter.com/status/") + statusId),
                     StandardCharsets.UTF_8);
             LinkParser.Variant v = LinkParser.chooseVariant(
                     LinkParser.parseFxTwitterVariants(json));
@@ -160,7 +160,7 @@ public class GifImporter {
         // 3) Raspado de la página del estado buscando video.twimg.com.
         try {
             String html = new String(download(
-                    "https://x.com/i/status/" + statusId), StandardCharsets.UTF_8);
+                    I18n.t("https://x.com/i/status/") + statusId), StandardCharsets.UTF_8);
             LinkParser.Variant v = LinkParser.chooseVariant(
                     LinkParser.scrapeVideoVariants(html));
             if (v != null) return v.url;
@@ -169,13 +169,13 @@ public class GifImporter {
         }
         if (sawTweetWithoutVideo) {
             throw new ImportException(
-                    "Ese post de X no tiene GIF ni vídeo (o es privado). "
-                            + "Prueba con un post que lleve un GIF.");
+                    I18n.t("Ese post de X no tiene GIF ni vídeo (o es privado). ")
+                            + I18n.t("Prueba con un post que lleve un GIF."));
         }
         throw new ImportException(
-                "No he podido resolver el enlace de X. Puede que el post sea privado, "
-                        + "haya desaparecido o X haya cambiado la vía pública. "
-                        + "Prueba a pegar el enlace directo del GIF/vídeo.");
+                I18n.t("No he podido resolver el enlace de X. Puede que el post sea privado, ")
+                        + I18n.t("haya desaparecido o X haya cambiado la vía pública. ")
+                        + I18n.t("Prueba a pegar el enlace directo del GIF/vídeo."));
     }
 
     private String scrapePageForVideo(byte[] data) {
@@ -186,9 +186,9 @@ public class GifImporter {
                     LinkParser.scrapeVideoVariants(html));
             if (v != null) return v.url;
             Matcher m = Pattern.compile(
-                    "property=\"og:video(?::url)?\"\\s+content=\"([^\"]+)\"")
+                    I18n.t("property=\"og:video(?::url)?\"\\s+content=\"([^\"]+)\""))
                     .matcher(html);
-            if (m.find()) return m.group(1).replace("&amp;", "&");
+            if (m.find()) return m.group(1).replace(I18n.t("&amp;"), I18n.t("&"));
         } catch (Exception ignored) { }
         return null;
     }
@@ -204,11 +204,11 @@ public class GifImporter {
                 c.setInstanceFollowRedirects(false);
                 c.setConnectTimeout(15000);
                 c.setReadTimeout(30000);
-                c.setRequestProperty("User-Agent", USER_AGENT);
-                c.setRequestProperty("Accept", "*/*");
+                c.setRequestProperty(I18n.t("User-Agent"), USER_AGENT);
+                c.setRequestProperty(I18n.t("Accept"), I18n.t("*/*"));
                 int code = c.getResponseCode();
                 if (code >= 300 && code < 400) {
-                    String location = c.getHeaderField("Location");
+                    String location = c.getHeaderField(I18n.t("Location"));
                     c.disconnect();
                     if (location == null) break;
                     current = new URL(new URL(current), location).toString();
@@ -217,8 +217,8 @@ public class GifImporter {
                 if (code < 200 || code >= 300) {
                     c.disconnect();
                     throw new ImportException(
-                            "El enlace ha devuelto un error " + code
-                                    + ". Revisa que sea público y vuelve a intentarlo.");
+                            I18n.t("El enlace ha devuelto un error ") + code
+                                    + I18n.t(". Revisa que sea público y vuelve a intentarlo."));
                 }
                 InputStream in = c.getInputStream();
                 ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -230,7 +230,7 @@ public class GifImporter {
                         in.close();
                         c.disconnect();
                         throw new ImportException(
-                                "Ese archivo es demasiado grande para convertirlo (más de 40 MB).");
+                                I18n.t("Ese archivo es demasiado grande para convertirlo (más de 40 MB)."));
                     }
                 }
                 in.close();
@@ -241,10 +241,10 @@ public class GifImporter {
             } catch (Exception e) {
                 if (c != null) c.disconnect();
                 throw new ImportException(
-                        "No he podido descargar el enlace. Revisa tu conexión e inténtalo otra vez.");
+                        I18n.t("No he podido descargar el enlace. Revisa tu conexión e inténtalo otra vez."));
             }
         }
-        throw new ImportException("El enlace redirige demasiadas veces.");
+        throw new ImportException(I18n.t("El enlace redirige demasiadas veces."));
     }
 
     // ---------- Conversión ----------
@@ -270,7 +270,7 @@ public class GifImporter {
                     : new VideoSource(data);
             long srcDuration = source.durationMs();
             if (srcDuration <= 0) {
-                throw new ImportException("No he podido leer la duración de ese GIF/vídeo.");
+                throw new ImportException(I18n.t("No he podido leer la duración de ese GIF/vídeo."));
             }
             long capMs = Math.min(srcDuration, MAX_DURATION_MS);
             int[][] ladder = srcDuration <= 3000
@@ -293,14 +293,14 @@ public class GifImporter {
                 }
             }
             throw new ImportException(
-                    "No he conseguido que ese GIF quepa en los 500 KB que WhatsApp "
-                            + "permite por sticker animado. Prueba con uno más corto o simple.");
+                    I18n.t("No he conseguido que ese GIF quepa en los 500 KB que WhatsApp ")
+                            + I18n.t("permite por sticker animado. Prueba con uno más corto o simple."));
         } catch (ImportException e) {
             throw e;
         } catch (Exception e) {
             throw new ImportException(
-                    "No he podido convertir ese GIF/vídeo. Puede que el formato no sea "
-                            + "compatible o el archivo esté dañado.");
+                    I18n.t("No he podido convertir ese GIF/vídeo. Puede que el formato no sea ")
+                            + I18n.t("compatible o el archivo esté dañado."));
         } finally {
             if (source != null) source.close();
         }
@@ -333,8 +333,8 @@ public class GifImporter {
         });
         if (chunks.size() < 2) {
             throw new ImportException(
-                    "Eso no se mueve: parece una imagen fija, no un GIF. "
-                            + "Para imágenes usa el modo stickers.");
+                    I18n.t("Eso no se mueve: parece una imagen fija, no un GIF. ")
+                            + I18n.t("Para imágenes usa el modo stickers."));
         }
         if (totalBytes[0] > MAX_STICKER_BYTES) return null;
         return WebpMuxer.muxAnimated(chunks, durations, 512, 512, alpha[0]);
@@ -365,7 +365,7 @@ public class GifImporter {
             if (info.width > 2048 || info.height > 2048
                     || (long) info.width * info.height > 4_000_000L) {
                 throw new ImportException(
-                        "Ese GIF es demasiado grande para convertirlo en el móvil.");
+                        I18n.t("Ese GIF es demasiado grande para convertirlo en el móvil."));
             }
         }
 
@@ -420,7 +420,7 @@ public class GifImporter {
         private final int rotation;
 
         VideoSource(byte[] data) throws Exception {
-            tempFile = File.createTempFile("gif-import", ".bin", ctx.getCacheDir());
+            tempFile = File.createTempFile(I18n.t("gif-import"), I18n.t(".bin"), ctx.getCacheDir());
             FileOutputStream out = new FileOutputStream(tempFile);
             out.write(data);
             out.close();

@@ -26,16 +26,16 @@ public final class ExportedIds {
         if (pin == null) return new ArrayList<>(keys);
         if (pin.isLocal()) {
             String uri = normalizeUri(pin.localUri);
-            if (!uri.isEmpty()) keys.add("local:" + uri);
+            if (!uri.isEmpty()) keys.add(I18n.t("local:") + uri);
             return new ArrayList<>(keys);
         }
         if (pin.id != null && !pin.id.trim().isEmpty()) {
-            keys.add("pin:" + pin.id.trim());
+            keys.add(I18n.t("pin:") + pin.id.trim());
         }
         String img = normalizeImageUrl(
                 pin.fullUrl != null && !pin.fullUrl.isEmpty()
                         ? pin.fullUrl : pin.thumbUrl);
-        if (!img.isEmpty()) keys.add("img:" + img);
+        if (!img.isEmpty()) keys.add(I18n.t("img:") + img);
         return new ArrayList<>(keys);
     }
 
@@ -44,10 +44,10 @@ public final class ExportedIds {
         Set<String> keys = new LinkedHashSet<>();
         if (item == null) return new ArrayList<>(keys);
         if (item.id != null && !item.id.trim().isEmpty()) {
-            keys.add("gif:" + item.id.trim());
+            keys.add(I18n.t("gif:") + item.id.trim());
         }
         String src = normalizeUri(item.sourceUrl);
-        if (!src.isEmpty()) keys.add("gifsrc:" + src);
+        if (!src.isEmpty()) keys.add(I18n.t("gifsrc:") + src);
         return new ArrayList<>(keys);
     }
 
@@ -66,13 +66,13 @@ public final class ExportedIds {
      */
     public static String normalizeImageUrl(String url) {
         String u = normalizeUri(url);
-        int schemeEnd = u.indexOf("://");
+        int schemeEnd = u.indexOf(I18n.t("://"));
         if (schemeEnd < 0) return u;
         int pathStart = u.indexOf('/', schemeEnd + 3);
         if (pathStart < 0) return u;
         String host = u.substring(schemeEnd + 3, pathStart);
         String path = u.substring(pathStart);
-        if (host.endsWith("pinimg.com")) {
+        if (host.endsWith(I18n.t("pinimg.com"))) {
             // /<tamaño>/aa/bb/cc/hash.jpg -> /aa/bb/cc/hash.jpg
             int second = path.indexOf('/', 1);
             if (second > 1) {
@@ -87,7 +87,7 @@ public final class ExportedIds {
 
     /** Segmento de tamaño pinimg: 236x, 474x, 736x, originals… */
     private static boolean isSizeSegment(String size) {
-        if ("originals".equals(size)) return true;
+        if (I18n.t("originals").equals(size)) return true;
         int x = size.indexOf('x');
         if (x <= 0) return false;
         for (int i = 0; i < size.length(); i++) {
@@ -105,16 +105,16 @@ public final class ExportedIds {
      * cual, que es su identidad estable.
      */
     public static String normalizeUri(String uri) {
-        if (uri == null) return "";
+        if (uri == null) return I18n.t("");
         String u = uri.trim();
-        if (u.isEmpty()) return "";
+        if (u.isEmpty()) return I18n.t("");
         int hash = u.indexOf('#');
         if (hash >= 0) u = u.substring(0, hash);
         String lower = u.toLowerCase(Locale.US);
-        if (lower.startsWith("http://") || lower.startsWith("https://")) {
+        if (lower.startsWith(I18n.t("http://")) || lower.startsWith(I18n.t("https://"))) {
             int q = u.indexOf('?');
             if (q >= 0) u = u.substring(0, q);
-            int schemeEnd = u.indexOf("://");
+            int schemeEnd = u.indexOf(I18n.t("://"));
             int pathStart = u.indexOf('/', schemeEnd + 3);
             if (pathStart < 0) {
                 u = u.toLowerCase(Locale.US);
@@ -123,7 +123,7 @@ public final class ExportedIds {
                         + u.substring(pathStart);
             }
         }
-        while (u.length() > 1 && u.endsWith("/")) {
+        while (u.length() > 1 && u.endsWith(I18n.t("/"))) {
             u = u.substring(0, u.length() - 1);
         }
         return u;

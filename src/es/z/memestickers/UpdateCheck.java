@@ -13,10 +13,10 @@ public final class UpdateCheck {
 
     /** Datos de la última release publicada en GitHub. */
     public static final class Release {
-        public String tag = "";        // p. ej. "v1.5.4"
-        public String version = "";    // p. ej. "1.5.4"
-        public String pageUrl = "";    // html_url de la release
-        public String apkUrl = "";     // browser_download_url del .apk
+        public String tag = I18n.t("");        // p. ej. "v1.5.4"
+        public String version = I18n.t("");    // p. ej. "1.5.4"
+        public String pageUrl = I18n.t("");    // html_url de la release
+        public String apkUrl = I18n.t("");     // browser_download_url del .apk
     }
 
     private static final Pattern VERSION =
@@ -75,14 +75,14 @@ public final class UpdateCheck {
         if (!tag.find() || parseVersion(tag.group(1)) == null) return null;
         Release r = new Release();
         r.tag = tag.group(1).trim();
-        r.version = r.tag.startsWith("v") || r.tag.startsWith("V")
+        r.version = r.tag.startsWith(I18n.t("v")) || r.tag.startsWith(I18n.t("V"))
                 ? r.tag.substring(1) : r.tag;
         Matcher html = HTML_URL.matcher(json);
         if (html.find()) r.pageUrl = html.group(1);
         Matcher dl = DOWNLOAD.matcher(json);
         while (dl.find()) {
             String url = dl.group(1);
-            if (url.toLowerCase().endsWith(".apk")) {
+            if (url.toLowerCase().endsWith(I18n.t(".apk"))) {
                 r.apkUrl = url;
                 break;
             }

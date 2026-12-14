@@ -179,8 +179,8 @@ public class MainActivity extends Activity {
 
     private String fondoPref() {
         return Appearance.normalizeFondo(
-                getSharedPreferences("estado", MODE_PRIVATE)
-                        .getString("fondo", Appearance.FONDO_DEFAULT));
+                getSharedPreferences(I18n.t("estado"), MODE_PRIVATE)
+                        .getString(I18n.t("fondo"), Appearance.FONDO_DEFAULT));
     }
 
     private boolean systemNight() {
@@ -192,8 +192,40 @@ public class MainActivity extends Activity {
     /** Columnas de la rejilla elegidas en Ajustes (2 por defecto). */
     private int gridColumns() {
         return Appearance.normalizeColumns(
+                getSharedPreferences(I18n.t("estado"), MODE_PRIVATE)
+                        .getInt(I18n.t("grid_columns"), Appearance.COLUMNS_DEFAULT));
+    }
+
+    /** Preferencia de idioma guardada: auto/es/en. */
+    private String languagePref() {
+        return I18n.normalizePreference(
                 getSharedPreferences("estado", MODE_PRIVATE)
-                        .getInt("grid_columns", Appearance.COLUMNS_DEFAULT));
+                        .getString("language", I18n.PREF_AUTO));
+    }
+
+    private String deviceLanguage() {
+        Locale locale = getResources().getConfiguration().getLocales().get(0);
+        return locale != null ? locale.getLanguage() : Locale.getDefault().getLanguage();
+    }
+
+    private void configureLanguage() {
+        I18n.configure(languagePref(), deviceLanguage());
+    }
+
+    /** Nombres por defecto en el idioma actual; no toca nombres escritos. */
+    private void refreshDefaultPackNames() {
+        String slug = store != null && store.hasBoard() ? store.getBoard().slug : null;
+        if (nameStickers.equals(Config.DEFAULT_PACK_NAME)
+                || nameStickers.equals("Stickers by " + Config.PUBLISHER)
+                || (slug != null && (nameStickers.equals(slug + " de " + Config.PUBLISHER)
+                        || nameStickers.equals(slug + " by " + Config.PUBLISHER)))) {
+            nameStickers = (slug != null ? slug : "Stickers")
+                    + I18n.t(" de ") + Config.PUBLISHER;
+        }
+        if (nameGif.equals(Config.DEFAULT_GIF_PACK_NAME)
+                || nameGif.equals("GIF by " + Config.PUBLISHER)) {
+            nameGif = "GIF" + I18n.t(" de ") + Config.PUBLISHER;
+        }
     }
 
     /** Barras del sistema a juego con el fondo. */
@@ -224,18 +256,29 @@ public class MainActivity extends Activity {
             else nameStickers = nameInput.getText().toString();
         }
         String link = linkInput != null ? linkInput.getText().toString() : "";
+        boolean sheetOpen = sheetOverlay != null
+                && sheetOverlay.getVisibility() == View.VISIBLE;
+        boolean drawerOpen = drawerOverlay != null
+                && drawerOverlay.getVisibility() == View.VISIBLE;
+        boolean helpOpen = helpOverlay != null
+                && helpOverlay.getVisibility() == View.VISIBLE;
+        int gridPos = grid != null ? grid.getFirstVisiblePosition() : 0;
+        refreshDefaultPackNames();
         chipBtns.clear();
         helpBuilt = false;
         applyPalette(Appearance.isDark(fondoPref(), systemNight()));
         setContentView(buildUi());
         applyWindowChrome();
-        applyWindowChrome();
         nameInput.setText(modeGif ? nameGif : nameStickers);
         if (linkInput != null) linkInput.setText(link);
+        if (sheetOpen) sheetOverlay.setVisibility(View.VISIBLE);
+        if (drawerOpen) drawerOverlay.setVisibility(View.VISIBLE);
         updateAll();
+        if (grid != null && gridPos > 0) grid.setSelection(gridPos);
+        if (helpOpen) openHelp();
     }
 
-    private static final int VERSION_CODE = 21;
+    private static final int VERSION_CODE = 23;
     private static final String REPORT_URL =
             "https://github.com/z1-Ezz/meme-stickers/issues/new";
 
@@ -291,8 +334,9 @@ public class MainActivity extends Activity {
     private final android.util.LruCache<String, Drawable> gifDrawableCache =
             new android.util.LruCache<>(24);
     private long dayStartCache = -1L;
-    private static final SimpleDateFormat DATE_FORMAT =
-            new SimpleDateFormat("d MMM yyyy", new Locale("es", "ES"));
+    private SimpleDateFormat dateFormat() {
+        return new SimpleDateFormat(I18n.t("d MMM yyyy"), I18n.locale());
+    }
 
     private GridView grid;
     private PinAdapter adapter;
@@ -341,6 +385,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        configureLanguage();
         store = new PinStore(this);
         client = new PinterestClient(store.getBoard());
         imageLoader = new ImageLoader(this);
@@ -349,15 +394,16 @@ public class MainActivity extends Activity {
         gifImporter = new GifImporter(this, gifLibrary);
         localFolderStore = new LocalFolderStore(this);
         exportedStore = new ExportedStore(this);
-        onlyExported = getSharedPreferences("estado", MODE_PRIVATE)
-                .getBoolean("only_exported", false);
+        onlyExported = getSharedPreferences(I18n.t("estado"), MODE_PRIVATE)
+                .getBoolean(I18n.t("only_exported"), false);
         exportedReconstructor = new ExportedReconstructor(
                 this, imageLoader, packStore, gifLibrary, exportedStore);
         pins.addAll(store.load());
         gifs.addAll(gifLibrary.list());
         if (store.hasBoard()) {
-            nameStickers = store.getBoard().slug + " de " + Config.PUBLISHER;
+            nameStickers = store.getBoard().slug + I18n.t(" de ") + Config.PUBLISHER;
         }
+        refreshDefaultPackNames();
         setContentView(buildUi());
         nameInput.setText(nameStickers);
         updateAll();
@@ -385,12 +431,14 @@ public class MainActivity extends Activity {
         handleShareIntent(intent);
     }
 
-    /** Fondo «sistema»: si Android cambia claro/oscuro, la app sigue. */
+    /** Fondo «sistema» e idioma automático siguen al dispositivo. */
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        String before = I18n.effective();
+        configureLanguage();
         boolean dark = Appearance.isDark(fondoPref(), systemNight());
-        if (dark != darkBg) {
+        if (dark != darkBg || !before.equals(I18n.effective())) {
             applyPalette(dark);
             rebuildUi();
         }
@@ -451,13 +499,13 @@ public class MainActivity extends Activity {
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(dp(16), dp(14), dp(16), dp(10));
         TextView plusBtn = new TextView(this);
-        plusBtn.setText("⋯");
+        plusBtn.setText(I18n.t("⋯"));
         plusBtn.setTextColor(COL_MUTED);
         plusBtn.setTextSize(20);
         plusBtn.setTypeface(Typeface.DEFAULT_BOLD);
         plusBtn.setGravity(Gravity.CENTER);
         plusBtn.setBackground(rounded(COL_BLUE_LIGHT, 99, 0, 0));
-        plusBtn.setContentDescription("Abrir opciones");
+        plusBtn.setContentDescription(I18n.t("Abrir opciones"));
         plusBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { openDrawer(); }
         });
@@ -466,7 +514,7 @@ public class MainActivity extends Activity {
         headerTexts.setOrientation(LinearLayout.VERTICAL);
         headerTexts.setPadding(dp(12), 0, 0, 0);
         TextView headerSmall = new TextView(this);
-        headerSmall.setText("Tu tablero");
+        headerSmall.setText(I18n.t("Tu tablero"));
         headerSmall.setTextColor(COL_MUTED);
         headerSmall.setTextSize(11);
         headerTexts.addView(headerSmall);
@@ -491,7 +539,7 @@ public class MainActivity extends Activity {
         chipsLp.leftMargin = dp(16); chipsLp.rightMargin = dp(16);
         chipsLp.bottomMargin = dp(4);
         chips.setLayoutParams(chipsLp);
-        String[] labels = {"Todo", "Hoy", "Ayer", "7 días"};
+        String[] labels = {I18n.t("Todo"), I18n.t("Hoy"), I18n.t("Ayer"), I18n.t("7 días")};
         for (int i = 0; i < labels.length; i++) {
             final int f = i;
             Button chip = new Button(this);
@@ -526,7 +574,7 @@ public class MainActivity extends Activity {
         pasteRow.setOrientation(LinearLayout.HORIZONTAL);
         pasteRow.setGravity(Gravity.CENTER_VERTICAL);
         linkInput = new EditText(this);
-        linkInput.setHint("Pega un enlace de Twitter/X, .gif o .mp4");
+        linkInput.setHint(I18n.t("Pega un enlace de Twitter/X, .gif o .mp4"));
         linkInput.setTextColor(COL_TEXT);
         linkInput.setHintTextColor(COL_MUTED);
         linkInput.setTextSize(13);
@@ -536,7 +584,7 @@ public class MainActivity extends Activity {
         pasteRow.addView(linkInput, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         addLinkBtn = new Button(this);
-        addLinkBtn.setText("Añadir");
+        addLinkBtn.setText(I18n.t("Añadir"));
         addLinkBtn.setAllCaps(false);
         addLinkBtn.setTextSize(13);
         addLinkBtn.setTypeface(Typeface.DEFAULT_BOLD);
@@ -556,8 +604,8 @@ public class MainActivity extends Activity {
         pasteRow.addView(addLinkBtn, ablp);
         pasteColumn.addView(pasteRow);
         TextView pasteHint = new TextView(this);
-        pasteHint.setText("También podrás compartir el enlace a la app desde X. "
-                + "Se convierte aquí y queda guardado.");
+        pasteHint.setText(I18n.t("También podrás compartir el enlace a la app desde X. ")
+                + I18n.t("Se convierte aquí y queda guardado."));
         pasteHint.setTextColor(COL_MUTED);
         pasteHint.setTextSize(11);
         pasteHint.setPadding(dp(4), dp(7), dp(4), 0);
@@ -623,7 +671,7 @@ public class MainActivity extends Activity {
         manualExportedRow.setPadding(0, dp(2), 0, dp(8));
         manualExportedRow.setVisibility(View.GONE);
         markExportedBtn = new Button(this);
-        markExportedBtn.setText("✓  Marcar como exportado");
+        markExportedBtn.setText(I18n.t("✓  Marcar como exportado"));
         markExportedBtn.setAllCaps(false);
         markExportedBtn.setSingleLine(true);
         markExportedBtn.setTextSize(13);
@@ -637,7 +685,7 @@ public class MainActivity extends Activity {
         markExportedBtn.setBackground(rounded(COL_MINT, 99,
                 COL_MINT_STRONG, 1));
         markExportedBtn.setContentDescription(
-                "Marcar los stickers elegidos como exportados");
+                I18n.t("Marcar los stickers elegidos como exportados"));
         markExportedBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { markManualExported(); }
         });
@@ -645,13 +693,13 @@ public class MainActivity extends Activity {
                 new LinearLayout.LayoutParams(0,
                         ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView cancelX = new TextView(this);
-        cancelX.setText("✕");
+        cancelX.setText(I18n.t("✕"));
         cancelX.setTextColor(COL_PINK_TEXT);
         cancelX.setTextSize(16);
         cancelX.setTypeface(Typeface.DEFAULT_BOLD);
         cancelX.setGravity(Gravity.CENTER);
         cancelX.setBackground(rounded(COL_PINK, 99, 0, 0));
-        cancelX.setContentDescription("Cancelar selección");
+        cancelX.setContentDescription(I18n.t("Cancelar selección"));
         cancelX.setClickable(true);
         cancelX.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { cancelManualExported(); }
@@ -660,12 +708,12 @@ public class MainActivity extends Activity {
         cxLp.leftMargin = dp(10);
         manualExportedRow.addView(cancelX, cxLp);
         TextView cancelText = new TextView(this);
-        cancelText.setText("Cancelar");
+        cancelText.setText(I18n.t("Cancelar"));
         cancelText.setTextColor(COL_TEXT);
         cancelText.setTextSize(13);
         cancelText.setPadding(dp(7), dp(10), dp(2), dp(10));
         cancelText.setClickable(true);
-        cancelText.setContentDescription("Cancelar selección");
+        cancelText.setContentDescription(I18n.t("Cancelar selección"));
         cancelText.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { cancelManualExported(); }
         });
@@ -694,12 +742,12 @@ public class MainActivity extends Activity {
         plp.leftMargin = dp(8);
         plp.rightMargin = dp(8);
         loadRow.addView(progress, plp);
-        moreBtn = smallButton("+50", false);
+        moreBtn = smallButton(I18n.t("+50"), false);
         moreBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { loadMore(false); }
         });
         loadRow.addView(moreBtn);
-        allBtn = smallButton("Todo", true);
+        allBtn = smallButton(I18n.t("Todo"), true);
         LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         alp.leftMargin = dp(7);
@@ -707,7 +755,7 @@ public class MainActivity extends Activity {
             @Override public void onClick(View v) {
                 if (loadingAll) {
                     cancelAll = true;
-                    allBtn.setText("Cancelando…");
+                    allBtn.setText(I18n.t("Cancelando…"));
                     allBtn.setEnabled(false);
                 } else {
                     loadMore(true);
@@ -716,7 +764,7 @@ public class MainActivity extends Activity {
         });
         loadRow.addView(allBtn, alp);
         gifRowLabel = new TextView(this);
-        gifRowLabel.setText("carpeta animada");
+        gifRowLabel.setText(I18n.t("carpeta animada"));
         gifRowLabel.setTextColor(COL_MUTED);
         gifRowLabel.setTextSize(11);
         gifRowLabel.setVisibility(View.GONE);
@@ -743,7 +791,7 @@ public class MainActivity extends Activity {
         exportedBtn.setPadding(dp(13), dp(11), dp(13), dp(11));
         exportedBtn.setTextColor(COL_LAV_TEXT);
         exportedBtn.setContentDescription(
-                "Ver solo los stickers ya exportados en gris");
+                I18n.t("Ver solo los stickers ya exportados en gris"));
         exportedBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { toggleOnlyExported(); }
         });
@@ -753,7 +801,7 @@ public class MainActivity extends Activity {
         ebLp.rightMargin = dp(8);
         actionsRow.addView(exportedBtn, ebLp);
         modeBtn = new Button(this);
-        modeBtn.setText("▶ GIF");
+        modeBtn.setText(I18n.t("▶ GIF"));
         modeBtn.setAllCaps(false);
         modeBtn.setTextSize(13);
         modeBtn.setTypeface(Typeface.DEFAULT_BOLD);
@@ -767,7 +815,7 @@ public class MainActivity extends Activity {
         modeBtn.setPadding(dp(13), dp(11), dp(13), dp(11));
         modeBtn.setTextColor(COL_PEACH_TEXT);
         modeBtn.setBackground(rounded(COL_PEACH, 99, 0, 0));
-        modeBtn.setContentDescription("Cambiar entre stickers y GIF");
+        modeBtn.setContentDescription(I18n.t("Cambiar entre stickers y GIF"));
         modeBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { toggleMode(); }
         });
@@ -781,7 +829,7 @@ public class MainActivity extends Activity {
         actionsRow.addView(selectedText, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         fab = new FabView(this);
-        fab.setContentDescription("Crear carpeta para WhatsApp");
+        fab.setContentDescription(I18n.t("Crear carpeta para WhatsApp"));
         fab.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { openSheet(); }
         });
@@ -849,13 +897,13 @@ public class MainActivity extends Activity {
         FrameLayout head = new FrameLayout(this);
         TextView title = new TextView(this);
         sheetTitle = title;
-        title.setText("Crear nueva carpeta");
+        title.setText(I18n.t("Crear nueva carpeta"));
         title.setTextColor(COL_TEXT);
         title.setTextSize(17);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         head.addView(title);
         TextView close = new TextView(this);
-        close.setText("✕");
+        close.setText(I18n.t("✕"));
         close.setTextColor(COL_MUTED);
         close.setTextSize(19);
         close.setPadding(dp(8), 0, dp(2), dp(4));
@@ -875,7 +923,7 @@ public class MainActivity extends Activity {
         s.addView(sheetInfo);
 
         TextView label = new TextView(this);
-        label.setText("NOMBRE DE LA CARPETA");
+        label.setText(I18n.t("NOMBRE DE LA CARPETA"));
         label.setTextColor(COL_MUTED);
         label.setTextSize(11);
         label.setTypeface(Typeface.DEFAULT_BOLD);
@@ -884,7 +932,7 @@ public class MainActivity extends Activity {
 
         nameInput = new EditText(this);
         nameInput.setText(Config.DEFAULT_PACK_NAME);
-        nameInput.setHint("Ej.: reacciones diciembre");
+        nameInput.setHint(I18n.t("Ej.: reacciones diciembre"));
         nameInput.setTextColor(COL_TEXT);
         nameInput.setHintTextColor(COL_MUTED);
         nameInput.setTextSize(15);
@@ -899,7 +947,7 @@ public class MainActivity extends Activity {
         s.addView(nameInput, nlp);
 
         createBtn = new Button(this);
-        createBtn.setText("Crear y añadir a WhatsApp");
+        createBtn.setText(I18n.t("Crear y añadir a WhatsApp"));
         createBtn.setAllCaps(false);
         createBtn.setTextSize(15);
         createBtn.setTypeface(Typeface.DEFAULT_BOLD);
@@ -916,7 +964,7 @@ public class MainActivity extends Activity {
 
         TextView note = new TextView(this);
         sheetNote = note;
-        note.setText("Entre 3 y 30 stickers. WhatsApp te pedirá confirmar.");
+        note.setText(I18n.t("Entre 3 y 30 stickers. WhatsApp te pedirá confirmar."));
         note.setTextColor(COL_MUTED);
         note.setTextSize(11);
         note.setGravity(Gravity.CENTER);
@@ -949,7 +997,7 @@ public class MainActivity extends Activity {
         modeGif = !modeGif;
         nameInput.setText(modeGif ? nameGif : nameStickers);
         updateAll();
-        toast(modeGif ? "Modo GIF" : "Modo stickers");
+        toast(modeGif ? I18n.t("Modo GIF") : I18n.t("Modo stickers"));
     }
 
     private int currentSelectedCount() {
@@ -960,13 +1008,13 @@ public class MainActivity extends Activity {
     private void importLink(final String text) {
         if (importing) return;
         if (LinkParser.extractFirstUrl(text) == null) {
-            toast("Pega primero un enlace de Twitter/X, un .gif o un .mp4");
+            toast(I18n.t("Pega primero un enlace de Twitter/X, un .gif o un .mp4"));
             return;
         }
         importing = true;
         addLinkBtn.setEnabled(false);
         final TextView progressText = new TextView(this);
-        progressText.setText("Convirtiendo…");
+        progressText.setText(I18n.t("Convirtiendo…"));
         progressText.setTextColor(COL_TEXT);
         progressText.setTextSize(14);
         LinearLayout box = new LinearLayout(this);
@@ -1004,14 +1052,14 @@ public class MainActivity extends Activity {
                             gifs.clear();
                             gifs.addAll(gifLibrary.list());
                             selectedGifs.add(done.item.id);
-                            linkInput.setText("");
+                            linkInput.setText(I18n.t(""));
                             updateAll();
                             scheduleExportedReconstruction();
                             toast(done.alreadyExisted
-                                    ? "Ese GIF ya estaba en tu biblioteca"
+                                    ? I18n.t("Ese GIF ya estaba en tu biblioteca")
                                     : done.trimmedTo10s
-                                    ? "GIF añadido (recortado a 10 s, el máximo de WhatsApp)"
-                                    : "GIF convertido y añadido ✓");
+                                    ? I18n.t("GIF añadido (recortado a 10 s, el máximo de WhatsApp)")
+                                    : I18n.t("GIF convertido y añadido ✓"));
                         }
                     });
                 } catch (final GifImporter.ImportException e) {
@@ -1021,9 +1069,9 @@ public class MainActivity extends Activity {
                             addLinkBtn.setEnabled(true);
                             dialog.dismiss();
                             new AlertDialog.Builder(MainActivity.this)
-                                    .setTitle("No se ha podido importar")
+                                    .setTitle(I18n.t("No se ha podido importar"))
                                     .setMessage(e.getMessage())
-                                    .setPositiveButton("Vale", null)
+                                    .setPositiveButton(I18n.t("Vale"), null)
                                     .show();
                         }
                     });
@@ -1034,17 +1082,17 @@ public class MainActivity extends Activity {
 
     private void updateSheetInfo() {
         int n = currentSelectedCount();
-        sheetTitle.setText(modeGif ? "Crear carpeta animada" : "Crear nueva carpeta");
+        sheetTitle.setText(modeGif ? I18n.t("Crear carpeta animada") : I18n.t("Crear nueva carpeta"));
         sheetNote.setText(modeGif
-                ? "WhatsApp separa animados y estáticos: esta carpeta va solo de GIF, "
-                        + "máx. 500 KB y 10 s por sticker."
-                : "Entre 3 y 30 stickers. WhatsApp te pedirá confirmar.");
+                ? I18n.t("WhatsApp separa animados y estáticos: esta carpeta va solo de GIF, ")
+                        + I18n.t("máx. 500 KB y 10 s por sticker.")
+                : I18n.t("Entre 3 y 30 stickers. WhatsApp te pedirá confirmar."));
         if (n < 3) {
-            sheetInfo.setText("Llevas " + n + " seleccionados; te faltan " + (3 - n)
-                    + " para crear la carpeta.");
+            sheetInfo.setText(I18n.t("Llevas ") + n + I18n.t(" seleccionados; te faltan ") + (3 - n)
+                    + I18n.t(" para crear la carpeta."));
         } else {
-            sheetInfo.setText("Con tus " + n
-                    + (modeGif ? " GIF seleccionados." : " stickers seleccionados."));
+            sheetInfo.setText(I18n.t("Con tus ") + n
+                    + (modeGif ? I18n.t(" GIF seleccionados.") : I18n.t(" stickers seleccionados.")));
         }
         createBtn.setEnabled(n >= 3);
         createBtn.setAlpha(n >= 3 ? 1f : 0.45f);
@@ -1070,22 +1118,22 @@ public class MainActivity extends Activity {
     private void updateAll() {
         chipsRow.setVisibility(modeGif ? View.GONE : View.VISIBLE);
         pasteColumn.setVisibility(modeGif ? View.VISIBLE : View.GONE);
-        modeBtn.setText(modeGif ? "Stickers" : "▶ GIF");
+        modeBtn.setText(modeGif ? I18n.t("Stickers") : I18n.t("▶ GIF"));
         if (exportedBtn != null) {
             exportedBtn.setVisibility(modeGif ? View.GONE : View.VISIBLE);
             // ◎ hueco = feed normal; ◉ relleno con borde = solo
             // exportadas en gris. Estado de un vistazo.
             exportedBtn.setText(PinVisibility.label(onlyExported));
             exportedBtn.setContentDescription(onlyExported
-                    ? "Solo exportadas en gris. Tocar para volver al feed normal"
-                    : "Feed normal sin exportadas. Tocar para ver solo exportadas");
+                    ? I18n.t("Solo exportadas en gris. Tocar para volver al feed normal")
+                    : I18n.t("Feed normal sin exportadas. Tocar para ver solo exportadas"));
             exportedBtn.setBackground(rounded(COL_LAV, 99,
                     onlyExported ? COL_LAV_TEXT : 0, onlyExported ? 2 : 0));
             exportedBtn.setAlpha(onlyExported ? 1f : 0.75f);
         }
         boardTitle.setText(store.hasBoard()
-                ? store.getBoard().displayName() : "Elige tu tablero");
-        selectedText.setText(currentSelectedCount() + " seleccionados");
+                ? store.getBoard().displayName() : I18n.t("Elige tu tablero"));
+        selectedText.setText(currentSelectedCount() + I18n.t(" seleccionados"));
         updateManualExportedUi();
         if (modeGif && grid.getAdapter() != gifAdapter) grid.setAdapter(gifAdapter);
         if (!modeGif && grid.getAdapter() != adapter) grid.setAdapter(adapter);
@@ -1120,7 +1168,7 @@ public class MainActivity extends Activity {
         else adapter.notifyDataSetChanged();
         fab.setCount(currentSelectedCount());
         if (modeGif) {
-            counterText.setText(gifs.size() + " GIF guardados");
+            counterText.setText(gifs.size() + I18n.t(" GIF guardados"));
             progress.setMax(1);
             progress.setProgress(1);
             moreBtn.setVisibility(View.GONE);
@@ -1128,9 +1176,9 @@ public class MainActivity extends Activity {
             gifRowLabel.setVisibility(View.VISIBLE);
             if (gifs.isEmpty()) {
                 emptyText.setVisibility(View.VISIBLE);
-                emptyText.setText("Todavía no hay GIF guardados.\n\n"
-                        + "Pega arriba un enlace de Twitter/X, un .gif o un .mp4, "
-                        + "o comparte el enlace a esta app desde X.");
+                emptyText.setText(I18n.t("Todavía no hay GIF guardados.\n\n")
+                        + I18n.t("Pega arriba un enlace de Twitter/X, un .gif o un .mp4, ")
+                        + I18n.t("o comparte el enlace a esta app desde X."));
             } else {
                 emptyText.setVisibility(View.GONE);
             }
@@ -1142,34 +1190,34 @@ public class MainActivity extends Activity {
             // Ocultas antes que cargados/locales: si el contador se
             // recorta en pantallas estrechas, cae la cola, no esto.
             counterText.setText(onlyExported
-                    ? filtered.size() + " exportadas en gris"
-                            + " · " + pins.size() + "/~" + total + " cargados"
-                            + (localPins.isEmpty() ? "" : " · " + localPins.size() + " locales")
-                    : filtered.size() + " visibles"
+                    ? filtered.size() + I18n.t(" exportadas en gris")
+                            + I18n.t(" · ") + pins.size() + I18n.t("/~") + total + I18n.t(" cargados")
+                            + (localPins.isEmpty() ? I18n.t("") : I18n.t(" · ") + localPins.size() + I18n.t(" locales"))
+                    : filtered.size() + I18n.t(" visibles")
                             + (hiddenExportedCount > 0
-                                    ? " · " + hiddenExportedCount + " exportadas ocultas"
-                                    : "")
-                            + " · " + pins.size() + "/~" + total + " cargados"
-                            + (localPins.isEmpty() ? "" : " · " + localPins.size() + " locales"));
+                                    ? I18n.t(" · ") + hiddenExportedCount + I18n.t(" exportadas ocultas")
+                                    : I18n.t(""))
+                            + I18n.t(" · ") + pins.size() + I18n.t("/~") + total + I18n.t(" cargados")
+                            + (localPins.isEmpty() ? I18n.t("") : I18n.t(" · ") + localPins.size() + I18n.t(" locales")));
             progress.setMax(total);
             progress.setProgress(Math.min(pins.size(), total));
             if (filtered.isEmpty()) {
                 emptyText.setVisibility(View.VISIBLE);
                 emptyText.setText(!store.hasBoard()
-                        ? "Aún no has elegido tablero.\n\nAbre ⋯ para pegar "
-                                + "el enlace de uno, iniciar sesión en "
-                                + "Pinterest o mirar la muestra."
-                        : loading ? "Cargando pines…"
+                        ? I18n.t("Aún no has elegido tablero.\n\nAbre ⋯ para pegar ")
+                                + I18n.t("el enlace de uno, iniciar sesión en ")
+                                + I18n.t("Pinterest o mirar la muestra.")
+                        : loading ? I18n.t("Cargando pines…")
                         : pins.isEmpty() && localPins.isEmpty()
-                                ? "Todavía no hay pines cargados."
+                                ? I18n.t("Todavía no hay pines cargados.")
                         : onlyExported
-                                ? "No hay exportadas de ese día en lo cargado.\n\n"
-                                        + "Toca ◉ Exportadas para volver al feed normal."
+                                ? I18n.t("No hay exportadas de ese día en lo cargado.\n\n")
+                                        + I18n.t("Toca ◉ Exportadas para volver al feed normal.")
                         : hiddenExportedCount > 0
-                                ? "Todo lo de ese día ya está exportado "
-                                        + "y oculto.\n\nToca ◎ Exportadas "
-                                        + "para ver solo las exportadas en gris."
-                        : "Nada de ese día en lo cargado. Carga más abajo.");
+                                ? I18n.t("Todo lo de ese día ya está exportado ")
+                                        + I18n.t("y oculto.\n\nToca ◎ Exportadas ")
+                                        + I18n.t("para ver solo las exportadas en gris.")
+                        : I18n.t("Nada de ese día en lo cargado. Carga más abajo."));
             } else {
                 emptyText.setVisibility(View.GONE);
             }
@@ -1177,7 +1225,7 @@ public class MainActivity extends Activity {
             moreBtn.setAlpha(moreBtn.isEnabled() ? 1f : 0.45f);
             if (!loadingAll) {
                 allBtn.setEnabled(!loading && store.hasBoard());
-                allBtn.setText(store.isReachedEnd() ? "Completo" : "Todo");
+                allBtn.setText(store.isReachedEnd() ? I18n.t("Completo") : I18n.t("Todo"));
                 allBtn.setAlpha(allBtn.isEnabled() ? 1f : 0.45f);
             }
         }
@@ -1206,7 +1254,7 @@ public class MainActivity extends Activity {
 
     /** Solo contador/FAB/panel: tocar una celda no reconstruye la rejilla. */
     private void updateSelectionUi() {
-        selectedText.setText(currentSelectedCount() + " seleccionados");
+        selectedText.setText(currentSelectedCount() + I18n.t(" seleccionados"));
         fab.setCount(currentSelectedCount());
         updateManualExportedUi();
         if (sheetOverlay.getVisibility() == View.VISIBLE) updateSheetInfo();
@@ -1230,13 +1278,13 @@ public class MainActivity extends Activity {
      */
     private void toggleOnlyExported() {
         onlyExported = !onlyExported;
-        getSharedPreferences("estado", MODE_PRIVATE).edit()
-                .putBoolean("only_exported", onlyExported).apply();
+        getSharedPreferences(I18n.t("estado"), MODE_PRIVATE).edit()
+                .putBoolean(I18n.t("only_exported"), onlyExported).apply();
         pruneHiddenSelections();
         updateAll();
         toast(onlyExported
-                ? "Solo exportadas en gris"
-                : "Feed normal sin exportadas");
+                ? I18n.t("Solo exportadas en gris")
+                : I18n.t("Feed normal sin exportadas"));
     }
 
     /**
@@ -1300,8 +1348,8 @@ public class MainActivity extends Activity {
         pruneHiddenSelections();
         updateAll();
         toast(n == 1
-                ? "✓ 1 sticker marcado como exportado"
-                : "✓ " + n + " stickers marcados como exportados");
+                ? I18n.t("✓ 1 sticker marcado como exportado")
+                : I18n.t("✓ ") + n + I18n.t(" stickers marcados como exportados"));
     }
 
     private long startOfDay(int offsetDays) {
@@ -1318,15 +1366,13 @@ public class MainActivity extends Activity {
     }
 
     private String dateLabel(long createdAt) {
-        if (createdAt <= 0) return "";
+        if (createdAt <= 0) return I18n.t("");
         long today = startOfDay(0);
-        if (createdAt >= today) return "hoy";
-        if (createdAt >= today - 86400000L) return "ayer";
+        if (createdAt >= today) return I18n.t("hoy");
+        if (createdAt >= today - 86400000L) return I18n.t("ayer");
         long days = (today - createdAt) / 86400000L;
-        if (days < 30) return "hace " + days + "d";
-        synchronized (DATE_FORMAT) {
-            return DATE_FORMAT.format(new java.util.Date(createdAt));
-        }
+        if (days < 30) return I18n.isEnglish() ? days + "d ago" : "hace " + days + "d";
+        return dateFormat().format(new java.util.Date(createdAt));
     }
 
     private void toast(String msg) {
@@ -1351,9 +1397,9 @@ public class MainActivity extends Activity {
                                 updateAll();
                                 if (!reconstructionToastShown) {
                                     reconstructionToastShown = true;
-                                    toast("✓ " + newlyMarked
-                                            + " exportados anteriores reconstruidos"
-                                            + " por coincidencia visual");
+                                    toast(I18n.t("✓ ") + newlyMarked
+                                            + I18n.t(" exportados anteriores reconstruidos")
+                                            + I18n.t(" por coincidencia visual"));
                                 }
                             }
                         });
@@ -1382,12 +1428,12 @@ public class MainActivity extends Activity {
                             scheduleExportedReconstruction();
                             if (maybeAutoClearCache()) return;
                             if (initial && pins.isEmpty()) {
-                                showError("Pinterest no ha devuelto pines del tablero.",
+                                showError(I18n.t("Pinterest no ha devuelto pines del tablero."),
                                         new Runnable() {
                                             @Override public void run() { fetchRss(true); }
                                         });
                             } else if (added > 0 && !initial) {
-                                toast(added + " pines nuevos");
+                                toast(added + I18n.t(" pines nuevos"));
                             }
                         }
                     });
@@ -1397,7 +1443,7 @@ public class MainActivity extends Activity {
                             loading = false;
                             updateAll();
                             if (initial) {
-                                showError("No se han podido cargar los pines. Revisa tu conexión e inténtalo otra vez.",
+                                showError(I18n.t("No se han podido cargar los pines. Revisa tu conexión e inténtalo otra vez."),
                                         new Runnable() {
                                             @Override public void run() { fetchRss(true); }
                                         });
@@ -1413,7 +1459,7 @@ public class MainActivity extends Activity {
         if (loading) return;
         if (!store.hasBoard()) { showWelcome(); return; }
         if (store.isReachedEnd() && pins.size() >= store.getTotal() * 0.8) {
-            toast("Ya está todo el tablero cargado");
+            toast(I18n.t("Ya está todo el tablero cargado"));
             return;
         }
         if (store.isReachedEnd()) {
@@ -1421,21 +1467,21 @@ public class MainActivity extends Activity {
             // no el final real. Reintentar paginación fresca antes de
             // pedir login; solo si este intento se corta se ofrece conectar.
             store.setReachedEnd(false);
-            store.setBookmark("");
+            store.setBookmark(I18n.t(""));
         }
         loading = true;
         loadingAll = all;
         cancelAll = false;
         if (all) {
-            allBtn.setText("Cancelar");
+            allBtn.setText(I18n.t("Cancelar"));
             allBtn.setEnabled(true);
             allBtn.setAlpha(1f);
         } else {
-            moreBtn.setText("…");
+            moreBtn.setText(I18n.t("…"));
         }
         updateAll();
         if (all) { // updateAll no toca el botón en modo cancelar; reponer
-            allBtn.setText("Cancelar");
+            allBtn.setText(I18n.t("Cancelar"));
             allBtn.setEnabled(true);
             allBtn.setAlpha(1f);
         }
@@ -1456,7 +1502,7 @@ public class MainActivity extends Activity {
                             // Sin id no se puede paginar: error en llano,
                             // nunca el detalle técnico crudo.
                             throw new IllegalStateException(isLoggedIn()
-                                    ? "board-id-con-sesion" : "board-id-sin-sesion");
+                                    ? I18n.t("board-id-con-sesion") : I18n.t("board-id-sin-sesion"));
                         }
                     }
                     String bookmark = store.getBookmark();
@@ -1498,27 +1544,27 @@ public class MainActivity extends Activity {
                             scheduleExportedReconstruction();
                             if (maybeAutoClearCache()) return;
                             if (cancelled) {
-                                toast("Carga cancelada. Quedan " + pins.size() + " pines guardados.");
+                                toast(I18n.t("Carga cancelada. Quedan ") + pins.size() + I18n.t(" pines guardados."));
                             } else if (cutF && !isLoggedIn()) {
                                 pendingAfterLogin = all ? 2 : 1;
-                                offerLogin("Pinterest ha cortado la carga en " + pins.size()
-                                        + " de ~" + store.getTotal() + " pines (fin de "
-                                        + "paginación sin sesión). Conecta tu cuenta una "
-                                        + "vez y sigo desde ahí.");
+                                offerLogin(I18n.t("Pinterest ha cortado la carga en ") + pins.size()
+                                        + I18n.t(" de ~") + store.getTotal() + I18n.t(" pines (fin de ")
+                                        + I18n.t("paginación sin sesión). Conecta tu cuenta una ")
+                                        + I18n.t("vez y sigo desde ahí."));
                             } else if (cutF) {
                                 pendingAfterLogin = all ? 2 : 1;
-                                offerLogin("Pinterest ha cortado la carga en "
-                                        + pins.size() + " de ~" + store.getTotal()
-                                        + " pines aun con sesión. Puede que haya "
-                                        + "caducado o que te pida verificación. "
-                                        + "Vuelve a entrar y sigo desde ahí; lo "
-                                        + "ya cargado no se pierde.");
+                                offerLogin(I18n.t("Pinterest ha cortado la carga en ")
+                                        + pins.size() + I18n.t(" de ~") + store.getTotal()
+                                        + I18n.t(" pines aun con sesión. Puede que haya ")
+                                        + I18n.t("caducado o que te pida verificación. ")
+                                        + I18n.t("Vuelve a entrar y sigo desde ahí; lo ")
+                                        + I18n.t("ya cargado no se pierde."));
                             } else if (store.isReachedEnd()) {
-                                toast("Tablero completo: " + pins.size() + " pines");
+                                toast(I18n.t("Tablero completo: ") + pins.size() + I18n.t(" pines"));
                             } else if (addedF > 0) {
-                                toast("+" + addedF + " pines (" + pins.size() + " en total)");
+                                toast(I18n.t("+") + addedF + I18n.t(" pines (") + pins.size() + I18n.t(" en total)"));
                             } else {
-                                toast("No han llegado pines nuevos");
+                                toast(I18n.t("No han llegado pines nuevos"));
                             }
                         }
                     });
@@ -1530,36 +1576,36 @@ public class MainActivity extends Activity {
                                 int code = ((PinterestClient.HttpError) e).code;
                                 if (code == 401 || code == 403 || code == 429) {
                                     pendingAfterLogin = all ? 2 : 1;
-                                    offerLogin("Pinterest ha rechazado la carga (error HTTP "
-                                            + code + ") tras reintentar. Conecta tu cuenta "
-                                            + "una vez y lo reintento.");
+                                    offerLogin(I18n.t("Pinterest ha rechazado la carga (error HTTP ")
+                                            + code + I18n.t(") tras reintentar. Conecta tu cuenta ")
+                                            + I18n.t("una vez y lo reintento."));
                                     return;
                                 }
-                                showError("No se han podido cargar más pines (error HTTP "
-                                        + code + "). Revisa tu conexión e inténtalo otra vez.",
+                                showError(I18n.t("No se han podido cargar más pines (error HTTP ")
+                                        + code + I18n.t("). Revisa tu conexión e inténtalo otra vez."),
                                         new Runnable() {
                                             @Override public void run() { loadMore(all); }
                                         });
                                 return;
                             }
                             String detail = e.getMessage();
-                            if ("board-id-sin-sesion".equals(detail)) {
+                            if (I18n.t("board-id-sin-sesion").equals(detail)) {
                                 pendingAfterLogin = all ? 2 : 1;
-                                offerLogin("Sin sesión, Pinterest solo deja ver "
-                                        + "los 25 pines recientes de "
+                                offerLogin(I18n.t("Sin sesión, Pinterest solo deja ver ")
+                                        + I18n.t("los 25 pines recientes de ")
                                         + store.getBoard().displayName()
-                                        + ". Conecta tu cuenta una vez y sigo "
-                                        + "cargando desde ahí.");
+                                        + I18n.t(". Conecta tu cuenta una vez y sigo ")
+                                        + I18n.t("cargando desde ahí."));
                                 return;
                             }
-                            showError("board-id-con-sesion".equals(detail)
-                                    ? "Pinterest no ha dado los datos del tablero "
+                            showError(I18n.t("board-id-con-sesion").equals(detail)
+                                    ? I18n.t("Pinterest no ha dado los datos del tablero ")
                                       + store.getBoard().displayName()
-                                      + " aun con sesión. Puede pedirte "
-                                      + "verificación o haber cortado por "
-                                      + "anti-bot; espera un poco y reintenta."
-                                    : "No se han podido cargar más pines. "
-                                      + "Revisa tu conexión e inténtalo otra vez.",
+                                      + I18n.t(" aun con sesión. Puede pedirte ")
+                                      + I18n.t("verificación o haber cortado por ")
+                                      + I18n.t("anti-bot; espera un poco y reintenta.")
+                                    : I18n.t("No se han podido cargar más pines. ")
+                                      + I18n.t("Revisa tu conexión e inténtalo otra vez."),
                                     new Runnable() {
                                         @Override public void run() { loadMore(all); }
                                     });
@@ -1576,7 +1622,7 @@ public class MainActivity extends Activity {
                 updateAll();
                 scheduleExportedReconstruction();
                 if (loadingAll && !cancelAll) {
-                    allBtn.setText("Cancelar");
+                    allBtn.setText(I18n.t("Cancelar"));
                     allBtn.setEnabled(true);
                     allBtn.setAlpha(1f);
                 }
@@ -1588,7 +1634,7 @@ public class MainActivity extends Activity {
         loading = false;
         loadingAll = false;
         cancelAll = false;
-        moreBtn.setText("+50");
+        moreBtn.setText(I18n.t("+50"));
         updateAll();
     }
 
@@ -1600,12 +1646,12 @@ public class MainActivity extends Activity {
 
     private void showError(String msg, final Runnable retry) {
         new AlertDialog.Builder(this)
-                .setTitle("Algo ha fallado")
+                .setTitle(I18n.t("Algo ha fallado"))
                 .setMessage(msg)
-                .setPositiveButton("Reintentar", new DialogInterface.OnClickListener() {
+                .setPositiveButton(I18n.t("Reintentar"), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) { retry.run(); }
                 })
-                .setNegativeButton("Cerrar", null)
+                .setNegativeButton(I18n.t("Cerrar"), null)
                 .show();
     }
 
@@ -1693,7 +1739,7 @@ public class MainActivity extends Activity {
         scroll.addView(layout);
 
         TextView logo = new TextView(this);
-        logo.setText("Z");
+        logo.setText(I18n.t("Z"));
         logo.setTextColor(COL_LAV_TEXT);
         logo.setTextSize(34);
         logo.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1704,30 +1750,30 @@ public class MainActivity extends Activity {
         logoLp.bottomMargin = dp(14);
         layout.addView(logo, logoLp);
 
-        TextView title = dialogTitle("Bienvenido a Zticky");
+        TextView title = dialogTitle(I18n.t("Bienvenido a Zticky"));
         title.setGravity(Gravity.CENTER);
         layout.addView(title);
-        TextView sub = dialogBody("Elige cómo empezar. Nada viene precargado: "
-                + "tu tablero lo pones tú.");
+        TextView sub = dialogBody(I18n.t("Elige cómo empezar. Nada viene precargado: ")
+                + I18n.t("tu tablero lo pones tú."));
         sub.setGravity(Gravity.CENTER);
         layout.addView(sub);
         ImageView welcomeShot = new ImageView(this);
         welcomeShot.setImageResource(R.drawable.example_screenshot);
         welcomeShot.setScaleType(ImageView.ScaleType.FIT_CENTER);
         welcomeShot.setAdjustViewBounds(true);
-        welcomeShot.setContentDescription("Captura de Zticky con un tablero cargado");
+        welcomeShot.setContentDescription(I18n.t("Captura de Zticky con un tablero cargado"));
         LinearLayout.LayoutParams shotLp = new LinearLayout.LayoutParams(dp(170), dp(368));
         shotLp.gravity = Gravity.CENTER_HORIZONTAL;
         shotLp.bottomMargin = dp(16);
         layout.addView(welcomeShot, shotLp);
 
         LinearLayout linkCard = dialogCard();
-        linkCard.addView(cardTitle("Añadir un tablero"));
-        linkCard.addView(dialogBody("Pega el enlace de un tablero público "
-                + "de Pinterest."));
+        linkCard.addView(cardTitle(I18n.t("Añadir un tablero")));
+        linkCard.addView(dialogBody(I18n.t("Pega el enlace de un tablero público ")
+                + I18n.t("de Pinterest.")));
         TextView warn = new TextView(this);
-        warn.setText("Sin iniciar sesión, Pinterest limita la carga "
-                + "a unos 25 pines.");
+        warn.setText(I18n.t("Sin iniciar sesión, Pinterest limita la carga ")
+                + I18n.t("a unos 25 pines."));
         warn.setTextColor(COL_PEACH_TEXT);
         warn.setTextSize(13);
         warn.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1739,7 +1785,7 @@ public class MainActivity extends Activity {
         warnLp.bottomMargin = dp(10);
         linkCard.addView(warn, warnLp);
         final EditText input = new EditText(this);
-        input.setHint("pinterest.com/usuario/tablero");
+        input.setHint(I18n.t("pinterest.com/usuario/tablero"));
         input.setSingleLine(true);
         input.setTextColor(COL_TEXT);
         input.setHintTextColor(COL_MUTED);
@@ -1751,13 +1797,13 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT);
         inputLp.bottomMargin = dp(10);
         linkCard.addView(input, inputLp);
-        Button useBoard = dialogButton("Usar este tablero", COL_BLUE, COL_BLUE_TEXT);
+        Button useBoard = dialogButton(I18n.t("Usar este tablero"), COL_BLUE, COL_BLUE_TEXT);
         useBoard.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 BoardRef board = BoardRef.parsePasted(input.getText().toString());
                 if (board == null) {
-                    toast("No he entendido ese enlace. Prueba con la URL "
-                            + "completa del tablero.");
+                    toast(I18n.t("No he entendido ese enlace. Prueba con la URL ")
+                            + I18n.t("completa del tablero."));
                     return;
                 }
                 dialog.dismiss();
@@ -1768,10 +1814,10 @@ public class MainActivity extends Activity {
         layout.addView(linkCard);
 
         LinearLayout loginCard = dialogCard();
-        loginCard.addView(cardTitle("Iniciar sesión en Pinterest"));
-        loginCard.addView(dialogBody("Con tu correo y contraseña tendrás "
-                + "acceso total a tus tableros y podrás cargar todos los pines."));
-        Button login = dialogButton("Iniciar sesión con correo",
+        loginCard.addView(cardTitle(I18n.t("Iniciar sesión en Pinterest")));
+        loginCard.addView(dialogBody(I18n.t("Con tu correo y contraseña tendrás ")
+                + I18n.t("acceso total a tus tableros y podrás cargar todos los pines.")));
+        Button login = dialogButton(I18n.t("Iniciar sesión con correo"),
                 COL_MINT, COL_MINT_TEXT);
         login.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -1783,7 +1829,7 @@ public class MainActivity extends Activity {
         loginCard.addView(login);
         layout.addView(loginCard);
 
-        Button example = dialogButton("👀  Muestra", COL_LAV, COL_LAV_TEXT);
+        Button example = dialogButton(I18n.t("👀  Muestra"), COL_LAV, COL_LAV_TEXT);
         example.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 dialog.dismiss();
@@ -1791,16 +1837,16 @@ public class MainActivity extends Activity {
             }
         });
         layout.addView(example);
-        Button later = dialogButton("Ahora no, usar mis carpetas y GIF",
+        Button later = dialogButton(I18n.t("Ahora no, usar mis carpetas y GIF"),
                 COL_SURFACE2, COL_MUTED);
         later.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { dialog.dismiss(); }
         });
         layout.addView(later);
         TextView disclaimer = new TextView(this);
-        disclaimer.setText("Si inicias sesión tendrás acceso a todos tus pines "
-                + "y tableros. Si solo pegas el enlace, Pinterest te dejará "
-                + "ver 25 pines como máximo.");
+        disclaimer.setText(I18n.t("Si inicias sesión tendrás acceso a todos tus pines ")
+                + I18n.t("y tableros. Si solo pegas el enlace, Pinterest te dejará ")
+                + I18n.t("ver 25 pines como máximo."));
         disclaimer.setTextColor(COL_MUTED);
         disclaimer.setTextSize(11);
         disclaimer.setGravity(Gravity.CENTER);
@@ -1817,25 +1863,25 @@ public class MainActivity extends Activity {
      * no ve novedades tras la bienvenida.
      */
     private boolean maybeShowWelcomeOrNews(boolean shared) {
-        SharedPreferences prefs = getSharedPreferences("estado", MODE_PRIVATE);
-        boolean welcomeSeen = prefs.getBoolean("welcome_seen", false);
-        int lastSeen = prefs.getInt("last_seen_version", 0);
+        SharedPreferences prefs = getSharedPreferences(I18n.t("estado"), MODE_PRIVATE);
+        boolean welcomeSeen = prefs.getBoolean(I18n.t("welcome_seen"), false);
+        int lastSeen = prefs.getInt(I18n.t("last_seen_version"), 0);
         boolean hasData = store.hasBoard() || !pins.isEmpty() || !gifs.isEmpty()
                 || localFolderStore.hasFolders();
         if (!welcomeSeen && !hasData && lastSeen == 0) {
-            prefs.edit().putBoolean("welcome_seen", true)
-                    .putInt("last_seen_version", VERSION_CODE).apply();
+            prefs.edit().putBoolean(I18n.t("welcome_seen"), true)
+                    .putInt(I18n.t("last_seen_version"), VERSION_CODE).apply();
             if (!shared) { showWelcome(); return true; }
             return false;
         }
         if (!welcomeSeen && hasData) {
-            prefs.edit().putBoolean("welcome_seen", true).apply();
+            prefs.edit().putBoolean(I18n.t("welcome_seen"), true).apply();
         }
         if (lastSeen != 0 && lastSeen < VERSION_CODE && !shared) {
-            prefs.edit().putInt("last_seen_version", VERSION_CODE).apply();
+            prefs.edit().putInt(I18n.t("last_seen_version"), VERSION_CODE).apply();
             showWhatsNew();
         } else if (lastSeen == 0) {
-            prefs.edit().putInt("last_seen_version", VERSION_CODE).apply();
+            prefs.edit().putInt(I18n.t("last_seen_version"), VERSION_CODE).apply();
         }
         return false;
     }
@@ -1850,39 +1896,23 @@ public class MainActivity extends Activity {
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(dp(24), dp(28), dp(24), dp(24));
         scroll.addView(layout);
-        layout.addView(dialogTitle("Novedades"));
-        layout.addView(dialogBody("Esto ha cambiado en esta versión:"));
+        layout.addView(dialogTitle(I18n.t("Novedades")));
+        layout.addView(dialogBody(I18n.t("Esto ha cambiado en esta versión:")));
         String[] items = {
-            "Cero pines duplicados: la app comprueba cada sticker "
-                    + "al abrir, al refrescar, al cargar más y en tus "
-                    + "carpetas locales, y si el mismo pin llega dos "
-                    + "veces (otro tamaño, otro tablero o la caché) "
-                    + "se queda una sola vez.",
-            "Exportadas es ahora un filtro exclusivo: sin pulsar, "
-                    + "el feed normal no lleva ninguna exportada; "
-                    + "pulsado, solo ves las exportadas en gris, "
-                    + "sin ninguna en color mezclada y con su "
-                    + "conteo exacto. Recuerda tu elección.",
-            "Marcar exportados a mano: mantén pulsado un sticker "
-                    + "y elige varios; abajo, el globito menta "
-                    + "«✓ Marcar como exportado» los deja en gris "
-                    + "aunque la sincronización no lo hubiera "
-                    + "detectado. La ✕ Cancelar sale sin marcar.",
-            "Funciona igual con pines de Pinterest y con "
-                    + "imágenes de tus carpetas locales, y no toca "
-                    + "la selección normal para crear carpetas ni "
-                    + "el modo GIF."
+            I18n.t("Español e inglés en la misma app: Zticky reconoce el idioma de tu dispositivo y se muestra en ese idioma."),
+            I18n.t("En ⚙ Ajustes, 🌐 Idioma / Language te deja elegir Automático, Español o English. Cambia al momento y se recuerda."),
+            I18n.t("Todo queda traducido: feed, filtros, exportadas, GIF, ayuda, bienvenida, avisos, errores y fechas.")
         };
         for (String item : items) {
             TextView t = new TextView(this);
-            t.setText("•  " + item);
+            t.setText(I18n.t("•  ") + item);
             t.setTextColor(COL_TEXT);
             t.setTextSize(14);
             t.setLineSpacing(dp(3), 1f);
             t.setPadding(0, 0, 0, dp(10));
             layout.addView(t);
         }
-        Button ok = dialogButton("Entendido", COL_BLUE_LIGHT, COL_BLUE_TEXT);
+        Button ok = dialogButton(I18n.t("Entendido"), COL_BLUE_LIGHT, COL_BLUE_TEXT);
         ok.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { dialog.dismiss(); }
         });
@@ -1906,9 +1936,9 @@ public class MainActivity extends Activity {
         layout.setPadding(dp(22), dp(26), dp(22), dp(24));
         scroll.addView(layout);
 
-        layout.addView(dialogTitle("👀  Muestra"));
-        layout.addView(dialogBody("Este es el tablero de memes de Z, como "
-                + "muestra de cómo se ve Zticky con un tablero cargado."));
+        layout.addView(dialogTitle(I18n.t("👀  Muestra")));
+        layout.addView(dialogBody(I18n.t("Este es el tablero de memes de Z, como ")
+                + I18n.t("muestra de cómo se ve Zticky con un tablero cargado.")));
 
         // Captura de pantalla de la app con ese tablero cargado,
         // en un marco de móvil sutil. Sin interpretación gráfica.
@@ -1920,7 +1950,7 @@ public class MainActivity extends Activity {
         shot.setScaleType(ImageView.ScaleType.FIT_CENTER);
         shot.setAdjustViewBounds(true);
         shot.setContentDescription(
-                "Captura de Zticky con el tablero de muestra cargado");
+                I18n.t("Captura de Zticky con el tablero de muestra cargado"));
         shotFrame.addView(shot, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -1931,14 +1961,14 @@ public class MainActivity extends Activity {
         layout.addView(shotFrame, shotLp);
 
         TextView link = new TextView(this);
-        link.setText(Config.EXAMPLE_URL.replace("https://www.", ""));
+        link.setText(Config.EXAMPLE_URL.replace(I18n.t("https://www."), I18n.t("")));
         link.setTextColor(COL_BLUE_TEXT);
         link.setTextSize(14);
         link.setTypeface(Typeface.DEFAULT_BOLD);
         link.setPadding(0, 0, 0, dp(14));
         layout.addView(link);
 
-        Button tryIt = dialogButton("Probar con este tablero",
+        Button tryIt = dialogButton(I18n.t("Probar con este tablero"),
                 COL_BLUE, COL_BLUE_TEXT);
         tryIt.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -1947,19 +1977,19 @@ public class MainActivity extends Activity {
             }
         });
         layout.addView(tryIt);
-        Button open = dialogButton("Abrir el enlace", COL_SURFACE2, COL_TEXT);
+        Button open = dialogButton(I18n.t("Abrir el enlace"), COL_SURFACE2, COL_TEXT);
         open.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 try {
                     startActivity(new Intent(Intent.ACTION_VIEW,
                             Uri.parse(Config.EXAMPLE_URL)));
                 } catch (ActivityNotFoundException e) {
-                    toast("No hay navegador para abrir el enlace.");
+                    toast(I18n.t("No hay navegador para abrir el enlace."));
                 }
             }
         });
         layout.addView(open);
-        Button close = dialogButton("Cerrar", COL_SURFACE2, COL_MUTED);
+        Button close = dialogButton(I18n.t("Cerrar"), COL_SURFACE2, COL_MUTED);
         close.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { dialog.dismiss(); }
         });
@@ -1992,7 +2022,7 @@ public class MainActivity extends Activity {
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(dp(22), dp(26), dp(22), dp(26));
         TextView title = new TextView(this);
-        title.setText("Conectar Pinterest");
+        title.setText(I18n.t("Conectar Pinterest"));
         title.setTextColor(COL_TEXT);
         title.setTextSize(22);
         title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -2013,20 +2043,20 @@ public class MainActivity extends Activity {
             layout.addView(noteView, nlp);
         }
         TextView body = new TextView(this);
-        body.setText("Entra con tu cuenta para cargar todos tus pines y elegir "
-                + "tablero. La sesión queda solo en tu móvil; la app no ve tu "
-                + "contraseña.\n\nSolo correo y contraseña. Entrar con "
-                + "Google no funciona dentro de la app. Si tu cuenta se "
-                + "creó con Google, pon una contraseña de Pinterest desde "
-                + "«¿Olvidaste tu contraseña?» o desde los ajustes de "
-                + "Pinterest en el navegador.");
+        body.setText(I18n.t("Entra con tu cuenta para cargar todos tus pines y elegir ")
+                + I18n.t("tablero. La sesión queda solo en tu móvil; la app no ve tu ")
+                + I18n.t("contraseña.\n\nSolo correo y contraseña. Entrar con ")
+                + I18n.t("Google no funciona dentro de la app. Si tu cuenta se ")
+                + I18n.t("creó con Google, pon una contraseña de Pinterest desde ")
+                + I18n.t("«¿Olvidaste tu contraseña?» o desde los ajustes de ")
+                + I18n.t("Pinterest en el navegador."));
         body.setTextColor(COL_MUTED);
         body.setTextSize(15);
         body.setLineSpacing(dp(3), 1f);
         body.setPadding(0, 0, 0, dp(20));
         layout.addView(body);
         Button login = new Button(this);
-        login.setText("Iniciar sesión con correo");
+        login.setText(I18n.t("Iniciar sesión con correo"));
         login.setTextColor(COL_BLUE_TEXT);
         login.setTextSize(16);
         login.setTypeface(Typeface.DEFAULT_BOLD);
@@ -2045,7 +2075,7 @@ public class MainActivity extends Activity {
         llp.bottomMargin = dp(10);
         layout.addView(login, llp);
         Button publicBoard = new Button(this);
-        publicBoard.setText("Usar un tablero público sin entrar");
+        publicBoard.setText(I18n.t("Usar un tablero público sin entrar"));
         publicBoard.setTextColor(COL_TEXT);
         publicBoard.setTextSize(14);
         publicBoard.setAllCaps(false);
@@ -2054,20 +2084,20 @@ public class MainActivity extends Activity {
         publicBoard.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 dialog.dismiss();
-                manualBoardDialog("Pega el enlace de un tablero público, "
-                        + "o escribe usuario/tablero:");
+                manualBoardDialog(I18n.t("Pega el enlace de un tablero público, ")
+                        + I18n.t("o escribe usuario/tablero:"));
             }
         });
         layout.addView(publicBoard, llp);
         TextView warn = new TextView(this);
-        warn.setText("Si Pinterest te pide verificación o te corta, espera un "
-                + "poco y vuelve a intentarlo.");
+        warn.setText(I18n.t("Si Pinterest te pide verificación o te corta, espera un ")
+                + I18n.t("poco y vuelve a intentarlo."));
         warn.setTextColor(COL_MUTED);
         warn.setTextSize(13);
         warn.setLineSpacing(dp(3), 1f);
         warn.setPadding(0, dp(8), 0, dp(18));
         layout.addView(warn);
-        Button close = smallButton("Ahora no", false);
+        Button close = smallButton(I18n.t("Ahora no"), false);
         close.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 pendingAfterLogin = 0;
@@ -2091,7 +2121,7 @@ public class MainActivity extends Activity {
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(16), dp(10), dp(8), dp(10));
         TextView title = new TextView(this);
-        title.setText("Iniciar sesión en Pinterest");
+        title.setText(I18n.t("Iniciar sesión en Pinterest"));
         title.setTextColor(COL_TEXT);
         title.setTextSize(16);
         title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -2099,24 +2129,24 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         // Solo una ✕ gris, sin botón ni fondo: cancela y vuelve atrás.
         final TextView closeX = new TextView(this);
-        closeX.setText("✕");
+        closeX.setText(I18n.t("✕"));
         closeX.setTextColor(COL_MUTED);
         closeX.setTextSize(22);
         closeX.setGravity(Gravity.CENTER);
         closeX.setPadding(dp(12), dp(6), dp(12), dp(6));
-        closeX.setContentDescription("Cancelar inicio de sesión");
+        closeX.setContentDescription(I18n.t("Cancelar inicio de sesión"));
         bar.addView(closeX);
         layout.addView(bar);
         final TextView loginState = new TextView(this);
-        loginState.setText("Cargando Pinterest…");
+        loginState.setText(I18n.t("Cargando Pinterest…"));
         loginState.setTextColor(COL_BLUE_TEXT);
         loginState.setTextSize(13);
         loginState.setBackgroundColor(COL_BLUE_LIGHT);
         loginState.setPadding(dp(16), dp(7), dp(16), dp(7));
         layout.addView(loginState);
         TextView onlyMail = new TextView(this);
-        onlyMail.setText("Solo correo y contraseña. Entrar con Google "
-                + "no funciona dentro de la app.");
+        onlyMail.setText(I18n.t("Solo correo y contraseña. Entrar con Google ")
+                + I18n.t("no funciona dentro de la app."));
         onlyMail.setTextColor(COL_PEACH_TEXT);
         onlyMail.setTextSize(13);
         onlyMail.setTypeface(Typeface.DEFAULT_BOLD);
@@ -2176,7 +2206,7 @@ public class MainActivity extends Activity {
         diagView.setVisibility(View.GONE);
         status.addView(diagView);
         final Button retryBtn = new Button(this);
-        retryBtn.setText("Reintentar");
+        retryBtn.setText(I18n.t("Reintentar"));
         retryBtn.setAllCaps(false);
         retryBtn.setTextColor(COL_BLUE_TEXT);
         retryBtn.setTypeface(Typeface.DEFAULT_BOLD);
@@ -2188,7 +2218,7 @@ public class MainActivity extends Activity {
         rlp.topMargin = dp(20);
         status.addView(retryBtn, rlp);
         final Button cancelBtn = new Button(this);
-        cancelBtn.setText("Cancelar");
+        cancelBtn.setText(I18n.t("Cancelar"));
         cancelBtn.setAllCaps(false);
         cancelBtn.setTextColor(COL_MUTED);
         cancelBtn.setBackground(rounded(COL_SURFACE2, 99, COL_BORDER, 1));
@@ -2199,7 +2229,7 @@ public class MainActivity extends Activity {
         clp.topMargin = dp(10);
         status.addView(cancelBtn, clp);
         final Button copyDiagBtn = new Button(this);
-        copyDiagBtn.setText("Copiar diagnóstico");
+        copyDiagBtn.setText(I18n.t("Copiar diagnóstico"));
         copyDiagBtn.setAllCaps(false);
         copyDiagBtn.setTextColor(COL_BLUE_TEXT);
         copyDiagBtn.setBackground(rounded(COL_SURFACE2, 99, COL_BORDER, 1));
@@ -2224,9 +2254,9 @@ public class MainActivity extends Activity {
         final long[] openedAt = {System.currentTimeMillis()};
         final boolean[] reloadedAlt = {false};
         final boolean[] contentSeen = {false};
-        final String[] lastUrl = {""};
-        final String[] lastError = {""};
-        final String[] verifyDetail = {"sin verificar"};
+        final String[] lastUrl = {I18n.t("")};
+        final String[] lastError = {I18n.t("")};
+        final String[] verifyDetail = {I18n.t("sin verificar")};
         final boolean[] googleBlocked = {false};
         final WebView[] popupWeb = {null};
 
@@ -2254,11 +2284,11 @@ public class MainActivity extends Activity {
                     android.net.Uri u = android.net.Uri.parse(lastUrl[0]);
                     hostPath = u.getHost() + u.getPath();
                 } catch (Exception ignored) { }
-                String diag = "Diagnóstico: página " + hostPath
-                        + " · cookies de sesión: "
-                        + (PinterestClient.hasAuthCookies() ? "sí" : "no")
-                        + " · verificación: " + verifyDetail[0]
-                        + (lastError[0].isEmpty() ? "" : " · error: " + lastError[0]);
+                String diag = I18n.t("Diagnóstico: página ") + hostPath
+                        + I18n.t(" · cookies de sesión: ")
+                        + (PinterestClient.hasAuthCookies() ? I18n.t("sí") : I18n.t("no"))
+                        + I18n.t(" · verificación: ") + verifyDetail[0]
+                        + (lastError[0].isEmpty() ? I18n.t("") : I18n.t(" · error: ") + lastError[0]);
                 diagView.setText(diag);
                 diagView.setVisibility(View.VISIBLE);
                 copyDiagBtn.setVisibility(View.VISIBLE);
@@ -2271,8 +2301,8 @@ public class MainActivity extends Activity {
                     ClipboardManager cb = (ClipboardManager)
                             getSystemService(Context.CLIPBOARD_SERVICE);
                     cb.setPrimaryClip(ClipData.newPlainText(
-                            "diagnostico", String.valueOf(copyDiagBtn.getTag())));
-                    toast("Diagnóstico copiado");
+                            I18n.t("diagnostico"), String.valueOf(copyDiagBtn.getTag())));
+                    toast(I18n.t("Diagnóstico copiado"));
                 } catch (Exception ignored) { }
             }
         });
@@ -2316,20 +2346,20 @@ public class MainActivity extends Activity {
                 spinner.setVisibility(View.GONE);
                 diagView.setVisibility(View.GONE);
                 copyDiagBtn.setVisibility(View.GONE);
-                retryBtn.setText("Entrar con correo");
+                retryBtn.setText(I18n.t("Entrar con correo"));
                 retryBtn.setVisibility(View.VISIBLE);
                 cancelBtn.setVisibility(View.VISIBLE);
-                statusTitle.setText("Google no deja entrar así");
-                statusBody.setText("Google bloquea su inicio de sesión dentro "
-                        + "de apps como esta, así que ese botón no puede "
-                        + "completar la entrada. Entra con tu correo y "
-                        + "contraseña de Pinterest. Si tu cuenta se creó con "
-                        + "Google, pon una contraseña de Pinterest desde "
-                        + "«¿Olvidaste tu contraseña?» en el formulario o "
-                        + "desde los ajustes de Pinterest en el navegador, "
-                        + "y vuelve aquí con ese correo y esa contraseña.");
+                statusTitle.setText(I18n.t("Google no deja entrar así"));
+                statusBody.setText(I18n.t("Google bloquea su inicio de sesión dentro ")
+                        + I18n.t("de apps como esta, así que ese botón no puede ")
+                        + I18n.t("completar la entrada. Entra con tu correo y ")
+                        + I18n.t("contraseña de Pinterest. Si tu cuenta se creó con ")
+                        + I18n.t("Google, pon una contraseña de Pinterest desde ")
+                        + I18n.t("«¿Olvidaste tu contraseña?» en el formulario o ")
+                        + I18n.t("desde los ajustes de Pinterest en el navegador, ")
+                        + I18n.t("y vuelve aquí con ese correo y esa contraseña."));
                 status.setVisibility(View.VISIBLE);
-                loginState.setText("Usa correo y contraseña de Pinterest");
+                loginState.setText(I18n.t("Usa correo y contraseña de Pinterest"));
             }
         };
         final Runnable showBlankError = new Runnable() {
@@ -2338,12 +2368,12 @@ public class MainActivity extends Activity {
                 spinner.setVisibility(View.GONE);
                 retryBtn.setVisibility(View.VISIBLE);
                 cancelBtn.setVisibility(View.VISIBLE);
-                statusTitle.setText("Pinterest no ha cargado");
-                statusBody.setText("La página de inicio de sesión se ha quedado "
-                        + "en blanco. Reinténtalo; si sigue igual, cópiame el "
-                        + "diagnóstico de abajo y me lo mandas.");
+                statusTitle.setText(I18n.t("Pinterest no ha cargado"));
+                statusBody.setText(I18n.t("La página de inicio de sesión se ha quedado ")
+                        + I18n.t("en blanco. Reinténtalo; si sigue igual, cópiame el ")
+                        + I18n.t("diagnóstico de abajo y me lo mandas."));
                 status.setVisibility(View.VISIBLE);
-                loginState.setText("Pinterest no ha cargado");
+                loginState.setText(I18n.t("Pinterest no ha cargado"));
                 showDiag.run();
             }
         };
@@ -2364,9 +2394,9 @@ public class MainActivity extends Activity {
                 spinner.setVisibility(View.VISIBLE);
                 retryBtn.setVisibility(View.GONE);
                 cancelBtn.setVisibility(View.GONE);
-                loginState.setText("Verificando tu sesión…");
-                statusTitle.setText("Verificando tu sesión…");
-                statusBody.setText("Comprobando si Pinterest te ha dejado entrar.");
+                loginState.setText(I18n.t("Verificando tu sesión…"));
+                statusTitle.setText(I18n.t("Verificando tu sesión…"));
+                statusBody.setText(I18n.t("Comprobando si Pinterest te ha dejado entrar."));
                 status.setVisibility(View.VISIBLE);
                 new Thread(new Runnable() {
                     @Override public void run() {
@@ -2402,15 +2432,15 @@ public class MainActivity extends Activity {
                                     retryBtn.setVisibility(View.VISIBLE);
                                     cancelBtn.setVisibility(View.VISIBLE);
                                     statusTitle.setText(
-                                            "No se ha podido verificar la sesión");
-                                    statusBody.setText("Pinterest no confirma que "
-                                            + "hayas entrado. Puede pedirte "
-                                            + "verificación, haber cortado por "
-                                            + "anti-bot o que la sesión siga en "
-                                            + "otro dispositivo. Reinténtalo o "
-                                            + "cancela con la ✕.");
+                                            I18n.t("No se ha podido verificar la sesión"));
+                                    statusBody.setText(I18n.t("Pinterest no confirma que ")
+                                            + I18n.t("hayas entrado. Puede pedirte ")
+                                            + I18n.t("verificación, haber cortado por ")
+                                            + I18n.t("anti-bot o que la sesión siga en ")
+                                            + I18n.t("otro dispositivo. Reinténtalo o ")
+                                            + I18n.t("cancela con la ✕."));
                                     status.setVisibility(View.VISIBLE);
-                                    loginState.setText("No se ha podido verificar la sesión");
+                                    loginState.setText(I18n.t("No se ha podido verificar la sesión"));
                                     showDiag.run();
                                 }
                             }
@@ -2422,7 +2452,7 @@ public class MainActivity extends Activity {
         retryBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 googleBlocked[0] = false;
-                retryBtn.setText("Reintentar");
+                retryBtn.setText(I18n.t("Reintentar"));
                 status.setVisibility(View.GONE);
                 visitedLogin[0] = false;
                 leftLogin[0] = false;
@@ -2430,7 +2460,7 @@ public class MainActivity extends Activity {
                 reloadedAlt[0] = false;
                 contentSeen[0] = false;
                 openedAt[0] = System.currentTimeMillis();
-                loginState.setText("Cargando Pinterest…");
+                loginState.setText(I18n.t("Cargando Pinterest…"));
                 web.loadUrl(Config.PINTEREST_LOGIN_URL);
             }
         });
@@ -2447,7 +2477,7 @@ public class MainActivity extends Activity {
                 String url = web.getUrl();
                 if (url != null && !url.isEmpty()) lastUrl[0] = url;
                 boolean blankUrl = url == null || url.isEmpty()
-                        || "about:blank".equals(url);
+                        || I18n.t("about:blank").equals(url);
                 if (isLoggedIn()) {
                     verify.run();
                 } else if (blankUrl && visitedLogin[0]) {
@@ -2465,21 +2495,21 @@ public class MainActivity extends Activity {
                 } else {
                     // ¿Contenido real o blanco aunque la URL sea de login?
                     web.evaluateJavascript(
-                            "(function(){return document.readyState+'|'+"
-                            + "(document.body?document.body.innerText.trim().length:0);})()",
+                            I18n.t("(function(){return document.readyState+'|'+")
+                            + I18n.t("(document.body?document.body.innerText.trim().length:0);})()"),
                             new ValueCallback<String>() {
                                 @Override public void onReceiveValue(String v) {
                                     if (finished[0] || verifying[0]) return;
                                     int len = -1;
                                     try {
-                                        String t = v.replace("\"", "");
+                                        String t = v.replace(I18n.t("\""), I18n.t(""));
                                         len = Integer.parseInt(t.substring(t.indexOf('|') + 1));
                                     } catch (Exception ignored) { }
                                     if (len > 20) {
                                         contentSeen[0] = true;
                                         blankSince[0] = 0L;
                                         if (status.getVisibility() != View.VISIBLE) {
-                                            loginState.setText("Esperando a que entres…");
+                                            loginState.setText(I18n.t("Esperando a que entres…"));
                                         }
                                     } else if (len >= 0) {
                                         if (blankSince[0] == 0L) {
@@ -2493,7 +2523,7 @@ public class MainActivity extends Activity {
                                                 reloadedAlt[0] = true;
                                                 blankSince[0] = 0L;
                                                 openedAt[0] = System.currentTimeMillis();
-                                                loginState.setText("Cargando Pinterest…");
+                                                loginState.setText(I18n.t("Cargando Pinterest…"));
                                                 web.loadUrl(Config.PINTEREST_LOGIN_URL_ES);
                                             } else if (status.getVisibility() != View.VISIBLE) {
                                                 showBlankError.run();
@@ -2516,8 +2546,8 @@ public class MainActivity extends Activity {
                 if (!finished[0] && !verifying[0] && !googleBlocked[0]
                         && status.getVisibility() != View.VISIBLE) {
                     loginState.setText(progress < 100
-                            ? "Cargando Pinterest… " + progress + "%"
-                            : "Esperando a que entres…");
+                            ? I18n.t("Cargando Pinterest… ") + progress + I18n.t("%")
+                            : I18n.t("Esperando a que entres…"));
                 }
             }
             @Override public boolean onCreateWindow(WebView view, boolean dialogFlag,
@@ -2589,10 +2619,10 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new WebViewClient() {
             private boolean isAuthPage(String url) {
                 if (url == null) return false;
-                return url.contains("/login") || url.contains("/signup")
-                        || url.contains("/password") || url.contains("/reset")
-                        || url.contains("/oauth") || url.contains("/auth/")
-                        || url.contains("accounts.google.");
+                return url.contains(I18n.t("/login")) || url.contains(I18n.t("/signup"))
+                        || url.contains(I18n.t("/password")) || url.contains(I18n.t("/reset"))
+                        || url.contains(I18n.t("/oauth")) || url.contains(I18n.t("/auth/"))
+                        || url.contains(I18n.t("accounts.google."));
             }
             private boolean handle(String url) {
                 try {
@@ -2602,17 +2632,17 @@ public class MainActivity extends Activity {
                     return true;
                 }
                 lastUrl[0] = url;
-                if (url.startsWith("intent://")) {
-                    int fb = url.indexOf("browser_fallback_url=");
+                if (url.startsWith(I18n.t("intent://"))) {
+                    int fb = url.indexOf(I18n.t("browser_fallback_url="));
                     if (fb >= 0) {
                         try {
                             String fallback = java.net.URLDecoder.decode(
-                                    url.substring(fb + 21).split(";")[0], "UTF-8");
+                                    url.substring(fb + 21).split(I18n.t(";"))[0], I18n.t("UTF-8"));
                             if (LoginUrlGuard.isGoogleSignIn(fallback)) {
                                 showGoogleNotice.run();
                                 return true;
                             }
-                            if (fallback.startsWith("http")) {
+                            if (fallback.startsWith(I18n.t("http"))) {
                                 web.loadUrl(fallback);
                                 return true;
                             }
@@ -2621,7 +2651,7 @@ public class MainActivity extends Activity {
                     verify.run();
                     return true;
                 }
-                if (!url.startsWith("http://") && !url.startsWith("https://")) {
+                if (!url.startsWith(I18n.t("http://")) && !url.startsWith(I18n.t("https://"))) {
                     // Salto a la app de Pinterest u otro esquema: la
                     // sesión puede haber quedado puesta; verificar.
                     verify.run();
@@ -2652,9 +2682,9 @@ public class MainActivity extends Activity {
                 }
                 if (url != null) lastUrl[0] = url;
                 if (!verifying[0] && !googleBlocked[0]) {
-                    loginState.setText("Cargando Pinterest…");
+                    loginState.setText(I18n.t("Cargando Pinterest…"));
                 }
-                if (url != null && url.contains("pinterest.")) {
+                if (url != null && url.contains(I18n.t("pinterest."))) {
                     if (isAuthPage(url)) {
                         visitedLogin[0] = true;
                     } else if (visitedLogin[0]) {
@@ -2670,11 +2700,11 @@ public class MainActivity extends Activity {
                 if (isLoggedIn()) {
                     verify.run();
                 } else if (leftLogin[0] && url != null
-                        && url.contains("pinterest.") && !isAuthPage(url)) {
+                        && url.contains(I18n.t("pinterest.")) && !isAuthPage(url)) {
                     verify.run();
                 } else if (!verifying[0]
                         && status.getVisibility() != View.VISIBLE) {
-                    loginState.setText("Esperando a que entres…");
+                    loginState.setText(I18n.t("Esperando a que entres…"));
                 }
             }
             @Override
@@ -2682,7 +2712,7 @@ public class MainActivity extends Activity {
                     WebResourceError error) {
                 if (request != null && request.isForMainFrame()) {
                     lastError[0] = String.valueOf(error.getDescription());
-                    loginState.setText("Error cargando Pinterest");
+                    loginState.setText(I18n.t("Error cargando Pinterest"));
                     if (!isLoggedIn()) showBlankError.run();
                 }
             }
@@ -2691,8 +2721,8 @@ public class MainActivity extends Activity {
                     WebResourceRequest request, WebResourceResponse response) {
                 if (request != null && request.isForMainFrame()
                         && response != null) {
-                    lastError[0] = "HTTP " + response.getStatusCode();
-                    loginState.setText("Pinterest ha respondido HTTP "
+                    lastError[0] = I18n.t("HTTP ") + response.getStatusCode();
+                    loginState.setText(I18n.t("Pinterest ha respondido HTTP ")
                             + response.getStatusCode());
                 }
             }
@@ -2714,25 +2744,25 @@ public class MainActivity extends Activity {
     private void hideGoogleButtons(WebView web) {
         try {
             web.evaluateJavascript(
-                    "(function(){"
-                    + "function hide(){"
-                    + "var els=document.querySelectorAll('button,a,[role=button],div');"
-                    + "for(var i=0;i<els.length;i++){var e=els[i];"
-                    + "var t=(e.innerText||e.textContent||'').trim();"
-                    + "if(t.length>0&&t.length<60&&/google/i.test(t)"
-                    + "&&/(continuar|iniciar|entrar|sign|log|continue)/i.test(t)){"
-                    + "var n=e;for(var k=0;k<4&&n.parentElement;k++){"
-                    + "if(n.parentElement.children.length>1)break;n=n.parentElement;}"
-                    + "n.style.display='none';}}"
-                    + "var fr=document.querySelectorAll('iframe');"
-                    + "for(var j=0;j<fr.length;j++){"
-                    + "if(/google/i.test(fr[j].src||''))fr[j].style.display='none';}}"
-                    + "hide();"
-                    + "if(!window.__ztickyObs){window.__ztickyObs=1;"
-                    + "new MutationObserver(hide).observe(document.documentElement,"
-                    + "{childList:true,subtree:true});"
-                    + "setInterval(hide,1500);}"
-                    + "})()",
+                    I18n.t("(function(){")
+                    + I18n.t("function hide(){")
+                    + I18n.t("var els=document.querySelectorAll('button,a,[role=button],div');")
+                    + I18n.t("for(var i=0;i<els.length;i++){var e=els[i];")
+                    + I18n.t("var t=(e.innerText||e.textContent||'').trim();")
+                    + I18n.t("if(t.length>0&&t.length<60&&/google/i.test(t)")
+                    + I18n.t("&&/(continuar|iniciar|entrar|sign|log|continue)/i.test(t)){")
+                    + I18n.t("var n=e;for(var k=0;k<4&&n.parentElement;k++){")
+                    + I18n.t("if(n.parentElement.children.length>1)break;n=n.parentElement;}")
+                    + I18n.t("n.style.display='none';}}")
+                    + I18n.t("var fr=document.querySelectorAll('iframe');")
+                    + I18n.t("for(var j=0;j<fr.length;j++){")
+                    + I18n.t("if(/google/i.test(fr[j].src||''))fr[j].style.display='none';}}")
+                    + I18n.t("hide();")
+                    + I18n.t("if(!window.__ztickyObs){window.__ztickyObs=1;")
+                    + I18n.t("new MutationObserver(hide).observe(document.documentElement,")
+                    + I18n.t("{childList:true,subtree:true});")
+                    + I18n.t("setInterval(hide,1500);}")
+                    + I18n.t("})()"),
                     null);
         } catch (Exception ignored) { }
     }
@@ -2740,15 +2770,15 @@ public class MainActivity extends Activity {
     // ---------- Caché de pines: tamaño, borrado y automático ----------
 
     private SharedPreferences cachePrefs() {
-        return getSharedPreferences("estado", MODE_PRIVATE);
+        return getSharedPreferences(I18n.t("estado"), MODE_PRIVATE);
     }
 
     private int cachePeriodDays() {
-        return cachePrefs().getInt("cache_period_days", 0);
+        return cachePrefs().getInt(I18n.t("cache_period_days"), 0);
     }
 
     private int cacheLimitMb() {
-        return cachePrefs().getInt("cache_limit_mb", 0);
+        return cachePrefs().getInt(I18n.t("cache_limit_mb"), 0);
     }
 
     /** Archivos de caché de pines: un JSON por tablero + el antiguo. */
@@ -2758,9 +2788,9 @@ public class MainActivity extends Activity {
         if (files != null) {
             for (File f : files) {
                 String n = f.getName();
-                if (f.isFile() && (n.equals("pins.json")
-                        || (n.startsWith("pins-") && n.endsWith(".json"))
-                        || (n.startsWith("pins-") && n.endsWith(".json.tmp")))) {
+                if (f.isFile() && (n.equals(I18n.t("pins.json"))
+                        || (n.startsWith(I18n.t("pins-")) && n.endsWith(I18n.t(".json")))
+                        || (n.startsWith(I18n.t("pins-")) && n.endsWith(I18n.t(".json.tmp"))))) {
                     out.add(f);
                 }
             }
@@ -2779,7 +2809,7 @@ public class MainActivity extends Activity {
     private int cachedPinCount() {
         int total = 0;
         for (File f : pinCacheFiles()) {
-            if (f.getName().endsWith(".tmp")) continue;
+            if (f.getName().endsWith(I18n.t(".tmp"))) continue;
             try {
                 byte[] buf = new byte[(int) Math.min(f.length(), 8 * 1024 * 1024)];
                 java.io.FileInputStream in = new java.io.FileInputStream(f);
@@ -2787,9 +2817,9 @@ public class MainActivity extends Activity {
                 while (off < buf.length
                         && (n = in.read(buf, off, buf.length - off)) > 0) off += n;
                 in.close();
-                String text = new String(buf, 0, off, "UTF-8");
+                String text = new String(buf, 0, off, I18n.t("UTF-8"));
                 int idx = 0;
-                while ((idx = text.indexOf("\"full\"", idx)) >= 0) {
+                while ((idx = text.indexOf(I18n.t("\"full\""), idx)) >= 0) {
                     total++;
                     idx += 6;
                 }
@@ -2817,7 +2847,7 @@ public class MainActivity extends Activity {
         exitManualExportedMode();
         store.clearPaginationForAllBoards();
         cachePrefs().edit()
-                .putLong("cache_last_clear", System.currentTimeMillis())
+                .putLong(I18n.t("cache_last_clear"), System.currentTimeMillis())
                 .apply();
         updateAll();
     }
@@ -2838,15 +2868,15 @@ public class MainActivity extends Activity {
                 final long size = cacheSizeBytes();
                 final boolean due = CachePolicy.shouldClear(
                         System.currentTimeMillis(),
-                        cachePrefs().getLong("cache_last_clear", 0L),
+                        cachePrefs().getLong(I18n.t("cache_last_clear"), 0L),
                         cachePeriodDays(), size, cacheLimitMb());
                 main.post(new Runnable() {
                     @Override public void run() {
                         autoClearChecking = false;
                         if (!due || isFinishing()) return;
                         clearPinCache();
-                        toast("Caché borrada automáticamente ("
-                                + CachePolicy.formatBytes(size) + ")");
+                        toast(I18n.t("Caché borrada automáticamente (")
+                                + CachePolicy.formatBytes(size) + I18n.t(")"));
                         fetchRss(true);
                     }
                 });
@@ -2870,14 +2900,14 @@ public class MainActivity extends Activity {
             @Override public void run() {
                 layout.removeAllViews();
                 TextView title = new TextView(MainActivity.this);
-                title.setText("Caché de pines");
+                title.setText(I18n.t("Caché de pines"));
                 title.setTextColor(COL_TEXT);
                 title.setTextSize(22);
                 title.setTypeface(Typeface.DEFAULT_BOLD);
                 title.setPadding(0, 0, 0, dp(10));
                 layout.addView(title);
                 final TextView big = new TextView(MainActivity.this);
-                big.setText("…");
+                big.setText(I18n.t("…"));
                 big.setTextColor(COL_TEXT);
                 big.setTextSize(30);
                 big.setTypeface(Typeface.DEFAULT_BOLD);
@@ -2894,13 +2924,13 @@ public class MainActivity extends Activity {
                 blp.bottomMargin = dp(8);
                 layout.addView(bar, blp);
                 final TextView body = new TextView(MainActivity.this);
-                body.setText("Calculando pines guardados e imágenes en el "
-                        + "móvil. Solo se borra esta caché: tu tablero de "
-                        + "Pinterest, tu sesión, tus carpetas locales y tu "
-                        + "biblioteca GIF no se tocan, y tampoco el "
-                        + "historial de stickers exportados (los que "
-                        + "salen en gris). Al refrescar, los pines se "
-                        + "vuelven a cargar.");
+                body.setText(I18n.t("Calculando pines guardados e imágenes en el ")
+                        + I18n.t("móvil. Solo se borra esta caché: tu tablero de ")
+                        + I18n.t("Pinterest, tu sesión, tus carpetas locales y tu ")
+                        + I18n.t("biblioteca GIF no se tocan, y tampoco el ")
+                        + I18n.t("historial de stickers exportados (los que ")
+                        + I18n.t("salen en gris). Al refrescar, los pines se ")
+                        + I18n.t("vuelven a cargar."));
                 body.setTextColor(COL_MUTED);
                 body.setTextSize(14);
                 body.setLineSpacing(dp(3), 1f);
@@ -2916,21 +2946,21 @@ public class MainActivity extends Activity {
                                 big.setText(CachePolicy.formatBytes(size));
                                 bar.setProgress((int) Math.min(1000,
                                         size * 1000 / scale));
-                                body.setText(count + " pines guardados e "
-                                        + "imágenes en el móvil. Solo se borra "
-                                        + "esta caché: tu tablero de Pinterest, "
-                                        + "tu sesión, tus carpetas locales y tu "
-                                        + "biblioteca GIF no se tocan, y tampoco "
-                                        + "el historial de stickers exportados "
-                                        + "(los que salen en gris). Al refrescar, "
-                                        + "los pines se vuelven a cargar.");
+                                body.setText(count + I18n.t(" pines guardados e ")
+                                        + I18n.t("imágenes en el móvil. Solo se borra ")
+                                        + I18n.t("esta caché: tu tablero de Pinterest, ")
+                                        + I18n.t("tu sesión, tus carpetas locales y tu ")
+                                        + I18n.t("biblioteca GIF no se tocan, y tampoco ")
+                                        + I18n.t("el historial de stickers exportados ")
+                                        + I18n.t("(los que salen en gris). Al refrescar, ")
+                                        + I18n.t("los pines se vuelven a cargar."));
                             }
                         });
                     }
                 });
 
                 TextView periodLabel = new TextView(MainActivity.this);
-                periodLabel.setText("Borrar automáticamente cada");
+                periodLabel.setText(I18n.t("Borrar automáticamente cada"));
                 periodLabel.setTextColor(COL_TEXT);
                 periodLabel.setTextSize(14);
                 periodLabel.setTypeface(Typeface.DEFAULT_BOLD);
@@ -2944,11 +2974,11 @@ public class MainActivity extends Activity {
                     opt.setOnClickListener(new View.OnClickListener() {
                         @Override public void onClick(View v) {
                             SharedPreferences.Editor ed = cachePrefs().edit()
-                                    .putInt("cache_period_days", days);
+                                    .putInt(I18n.t("cache_period_days"), days);
                             // El periodo cuenta desde que se activa.
                             if (days > 0 && cachePrefs()
-                                    .getLong("cache_last_clear", 0L) == 0L) {
-                                ed.putLong("cache_last_clear",
+                                    .getLong(I18n.t("cache_last_clear"), 0L) == 0L) {
+                                ed.putLong(I18n.t("cache_last_clear"),
                                         System.currentTimeMillis());
                             }
                             ed.apply();
@@ -2960,7 +2990,7 @@ public class MainActivity extends Activity {
                 layout.addView(periodRow);
 
                 TextView limitLabel = new TextView(MainActivity.this);
-                limitLabel.setText("O cuando llegue a");
+                limitLabel.setText(I18n.t("O cuando llegue a"));
                 limitLabel.setTextColor(COL_TEXT);
                 limitLabel.setTextSize(14);
                 limitLabel.setTypeface(Typeface.DEFAULT_BOLD);
@@ -2974,7 +3004,7 @@ public class MainActivity extends Activity {
                     opt.setOnClickListener(new View.OnClickListener() {
                         @Override public void onClick(View v) {
                             cachePrefs().edit()
-                                    .putInt("cache_limit_mb", mb).apply();
+                                    .putInt(I18n.t("cache_limit_mb"), mb).apply();
                             run();
                         }
                     });
@@ -2983,7 +3013,7 @@ public class MainActivity extends Activity {
                 layout.addView(limitRow);
 
                 Button clearNow = new Button(MainActivity.this);
-                clearNow.setText("Borrar ahora");
+                clearNow.setText(I18n.t("Borrar ahora"));
                 clearNow.setAllCaps(false);
                 clearNow.setTextColor(COL_PINK_TEXT);
                 clearNow.setTextSize(16);
@@ -2998,30 +3028,30 @@ public class MainActivity extends Activity {
                 clearNow.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         new AlertDialog.Builder(MainActivity.this)
-                                .setTitle("Borrar caché")
-                                .setMessage("Se borran los pines guardados "
-                                        + "en el móvil y las imágenes en "
-                                        + "caché (" + CachePolicy.formatBytes(
+                                .setTitle(I18n.t("Borrar caché"))
+                                .setMessage(I18n.t("Se borran los pines guardados ")
+                                        + I18n.t("en el móvil y las imágenes en ")
+                                        + I18n.t("caché (") + CachePolicy.formatBytes(
                                                 cacheSizeBytes())
-                                        + "). Tu tablero de Pinterest no se "
-                                        + "toca y la sesión se queda. Al "
-                                        + "refrescar se vuelven a cargar.")
-                                .setPositiveButton("Borrar caché",
+                                        + I18n.t("). Tu tablero de Pinterest no se ")
+                                        + I18n.t("toca y la sesión se queda. Al ")
+                                        + I18n.t("refrescar se vuelven a cargar."))
+                                .setPositiveButton(I18n.t("Borrar caché"),
                                         new DialogInterface.OnClickListener() {
                                             @Override public void onClick(
                                                     DialogInterface d, int w) {
                                                 clearPinCache();
-                                                toast("Caché borrada");
+                                                toast(I18n.t("Caché borrada"));
                                                 run();
                                                 fetchRss(true);
                                             }
                                         })
-                                .setNegativeButton("Cancelar", null)
+                                .setNegativeButton(I18n.t("Cancelar"), null)
                                 .show();
                     }
                 });
                 layout.addView(clearNow, clp);
-                Button close = smallButton("Cerrar", false);
+                Button close = smallButton(I18n.t("Cerrar"), false);
                 close.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) { dialog.dismiss(); }
                 });
@@ -3225,7 +3255,7 @@ public class MainActivity extends Activity {
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         FrameLayout gearWrap = new FrameLayout(this);
         TextView gear = new TextView(this);
-        gear.setText("⚙");
+        gear.setText(I18n.t("⚙"));
         gear.setTextColor(COL_TEXT);
         gear.setTextSize(17);
         gear.setGravity(Gravity.CENTER);
@@ -3240,7 +3270,7 @@ public class MainActivity extends Activity {
             gearWrap.addView(dot, dlp);
         }
         gearWrap.setClickable(true);
-        gearWrap.setContentDescription("Ajustes");
+        gearWrap.setContentDescription(I18n.t("Ajustes"));
         gearWrap.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 closeDrawer();
@@ -3254,9 +3284,9 @@ public class MainActivity extends Activity {
         topLp.bottomMargin = dp(10);
         drawerPanel.addView(top, topLp);
 
-        drawerPanel.addView(drawerItem("📌  " + (store.hasBoard()
-                        ? store.getBoard().displayName() : "Tu tablero"),
-                "›", COL_MUTED, true, new View.OnClickListener() {
+        drawerPanel.addView(drawerItem(I18n.t("📌  ") + (store.hasBoard()
+                        ? store.getBoard().displayName() : I18n.t("Tu tablero")),
+                I18n.t("›"), COL_MUTED, true, new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         closeDrawer();
                         if (store.hasBoard()) showBoards();
@@ -3264,13 +3294,13 @@ public class MainActivity extends Activity {
                     }
                 }));
         drawerPanel.addView(drawerPair(
-                drawerMini("🔐 Pinterest" + (isLoggedIn() ? " ✓" : ""),
+                drawerMini(I18n.t("🔐 Pinterest") + (isLoggedIn() ? I18n.t(" ✓") : I18n.t("")),
                         COL_SURFACE, COL_TEXT, new View.OnClickListener() {
                             @Override public void onClick(View v) {
                                 accountAction();
                             }
                         }),
-                drawerMini("📁 Carpeta local", COL_SURFACE, COL_TEXT,
+                drawerMini(I18n.t("📁 Carpeta local"), COL_SURFACE, COL_TEXT,
                         new View.OnClickListener() {
                             @Override public void onClick(View v) {
                                 closeDrawer();
@@ -3282,7 +3312,7 @@ public class MainActivity extends Activity {
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
             TextView folder = new TextView(this);
-            folder.setText("" + localFolderStore.folderName(treeUri));
+            folder.setText(I18n.t("") + localFolderStore.folderName(treeUri));
             folder.setTextColor(COL_TEXT);
             folder.setTextSize(14);
             folder.setPadding(dp(12), dp(12), dp(8), dp(12));
@@ -3296,7 +3326,7 @@ public class MainActivity extends Activity {
             row.addView(folder, new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             TextView remove = new TextView(this);
-            remove.setText("Quitar");
+            remove.setText(I18n.t("Quitar"));
             remove.setTextColor(COL_MUTED);
             remove.setTextSize(12);
             remove.setPadding(dp(10), dp(12), dp(6), dp(12));
@@ -3313,14 +3343,14 @@ public class MainActivity extends Activity {
             drawerPanel.addView(row, rlp);
         }
         drawerPanel.addView(drawerPair(
-                drawerMini("↻ Refrescar feed", COL_SURFACE, COL_TEXT,
+                drawerMini(I18n.t("↻ Refrescar feed"), COL_SURFACE, COL_TEXT,
                         new View.OnClickListener() {
                             @Override public void onClick(View v) {
                                 closeDrawer();
                                 refreshBoard();
                             }
                         }),
-                drawerMini("👀 Muestra", COL_LAV, COL_LAV_TEXT,
+                drawerMini(I18n.t("👀 Muestra"), COL_LAV, COL_LAV_TEXT,
                         new View.OnClickListener() {
                             @Override public void onClick(View v) {
                                 closeDrawer();
@@ -3336,7 +3366,7 @@ public class MainActivity extends Activity {
         LinearLayout globs = new LinearLayout(this);
         globs.setOrientation(LinearLayout.HORIZONTAL);
         globs.setGravity(Gravity.CENTER);
-        globs.addView(drawerGlob("❓", "Ayuda", COL_BLUE_LIGHT, COL_BLUE_TEXT,
+        globs.addView(drawerGlob(I18n.t("❓"), I18n.t("Ayuda"), COL_BLUE_LIGHT, COL_BLUE_TEXT,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         closeDrawer();
@@ -3344,7 +3374,7 @@ public class MainActivity extends Activity {
                     }
                 }), new LinearLayout.LayoutParams(
                         0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        globs.addView(drawerGlob("↗", "Compartir", COL_MINT, COL_MINT_TEXT,
+        globs.addView(drawerGlob(I18n.t("↗"), I18n.t("Compartir"), COL_MINT, COL_MINT_TEXT,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         closeDrawer();
@@ -3352,7 +3382,7 @@ public class MainActivity extends Activity {
                     }
                 }), new LinearLayout.LayoutParams(
                         0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        globs.addView(drawerGlob("💬", "Reportar", COL_PEACH, COL_PEACH_TEXT,
+        globs.addView(drawerGlob(I18n.t("💬"), I18n.t("Reportar"), COL_PEACH, COL_PEACH_TEXT,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         closeDrawer();
@@ -3360,7 +3390,7 @@ public class MainActivity extends Activity {
                     }
                 }), new LinearLayout.LayoutParams(
                         0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        globs.addView(drawerGlob("☕", "Apoyar", COL_PINK, COL_PINK_TEXT,
+        globs.addView(drawerGlob(I18n.t("☕"), I18n.t("Apoyar"), COL_PINK, COL_PINK_TEXT,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         closeDrawer();
@@ -3378,9 +3408,9 @@ public class MainActivity extends Activity {
         // Legal en cursiva muy pequeñita, hipervínculo al documento
         // completo en GitHub.
         TextView legal = new TextView(this);
-        String legalTitle = "Sobre Zticky · Apartado legal";
+        String legalTitle = I18n.t("Sobre Zticky · Apartado legal");
         SpannableString legalText = new SpannableString(legalTitle
-                + "\nLicencia no comercial · sin ánimo de lucro · © Z");
+                + I18n.t("\nLicencia no comercial · sin ánimo de lucro · © Z"));
         legalText.setSpan(new UnderlineSpan(), 0, legalTitle.length(),
                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         legal.setText(legalText);
@@ -3391,7 +3421,7 @@ public class MainActivity extends Activity {
         legal.setLineSpacing(dp(2), 1f);
         legal.setPadding(dp(6), dp(4), dp(6), dp(2));
         legal.setClickable(true);
-        legal.setContentDescription("Apartado legal de Zticky en GitHub");
+        legal.setContentDescription(I18n.t("Apartado legal de Zticky en GitHub"));
         legal.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 closeDrawer();
@@ -3481,15 +3511,15 @@ public class MainActivity extends Activity {
         scroll.addView(layout);
 
         FrameLayout head = new FrameLayout(this);
-        TextView title = dialogTitle("⚙  Ajustes");
+        TextView title = dialogTitle(I18n.t("⚙  Ajustes"));
         head.addView(title);
         TextView closeX = new TextView(this);
-        closeX.setText("✕");
+        closeX.setText(I18n.t("✕"));
         closeX.setTextColor(COL_MUTED);
         closeX.setTextSize(16);
         closeX.setGravity(Gravity.CENTER);
         closeX.setBackground(rounded(COL_SURFACE2, 99, 0, 0));
-        closeX.setContentDescription("Cerrar ajustes");
+        closeX.setContentDescription(I18n.t("Cerrar ajustes"));
         closeX.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { dialog.dismiss(); }
         });
@@ -3498,13 +3528,13 @@ public class MainActivity extends Activity {
         head.addView(closeX, xlp);
         layout.addView(head);
 
-        layout.addView(settingsLabel("FONDO · SIEMPRE PASTEL"));
+        layout.addView(settingsLabel(I18n.t("FONDO · SIEMPRE PASTEL")));
         LinearLayout fondos = new LinearLayout(this);
         fondos.setOrientation(LinearLayout.HORIZONTAL);
         String[][] fondoOpts = {
-                {Appearance.FONDO_BLANCO, "Blanco"},
-                {Appearance.FONDO_NEGRO, "Negro"},
-                {Appearance.FONDO_SISTEMA, "Sistema"}};
+                {Appearance.FONDO_BLANCO, I18n.t("Blanco")},
+                {Appearance.FONDO_NEGRO, I18n.t("Negro")},
+                {Appearance.FONDO_SISTEMA, I18n.t("Sistema")}};
         for (int i = 0; i < fondoOpts.length; i++) {
             final String value = fondoOpts[i][0];
             boolean on = value.equals(fondoPref());
@@ -3547,11 +3577,11 @@ public class MainActivity extends Activity {
             label.setPadding(0, dp(7), 0, 0);
             card.addView(label);
             card.setClickable(true);
-            card.setContentDescription("Fondo " + fondoOpts[i][1]);
+            card.setContentDescription(I18n.t("Fondo ") + fondoOpts[i][1]);
             card.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
-                    getSharedPreferences("estado", MODE_PRIVATE).edit()
-                            .putString("fondo", value).apply();
+                    getSharedPreferences(I18n.t("estado"), MODE_PRIVATE).edit()
+                            .putString(I18n.t("fondo"), value).apply();
                     applyPalette(Appearance.isDark(value, systemNight()));
                     dialog.dismiss();
                     rebuildUi();
@@ -3565,14 +3595,37 @@ public class MainActivity extends Activity {
         }
         layout.addView(fondos);
         TextView fondoNote = new TextView(this);
-        fondoNote.setText("Los tonos son siempre pastel; solo cambia el "
-                + "fondo. «Sistema» sigue el modo claro/oscuro de Android.");
+        fondoNote.setText(I18n.t("Los tonos son siempre pastel; solo cambia el ")
+                + I18n.t("fondo. «Sistema» sigue el modo claro/oscuro de Android."));
         fondoNote.setTextColor(COL_MUTED);
         fondoNote.setTextSize(11);
         fondoNote.setPadding(dp(4), dp(7), dp(4), 0);
         layout.addView(fondoNote);
 
-        layout.addView(settingsLabel("INTERFAZ"));
+        layout.addView(settingsLabel(I18n.t("🌐 Idioma / Language")));
+        String[][] languageOpts = {
+                {I18n.PREF_AUTO, I18n.t("Automático · idioma del dispositivo")},
+                {I18n.PREF_ES, "Español"},
+                {I18n.PREF_EN, "English"}};
+        for (int i = 0; i < languageOpts.length; i++) {
+            final String value = languageOpts[i][0];
+            boolean on = value.equals(languagePref());
+            layout.addView(settingsRow((on ? "◉  " : "◎  ") + languageOpts[i][1],
+                    I18n.t("Cambia al momento y se recuerda"), on ? "✓" : "",
+                    on ? COL_LAV : 0, COL_LAV_TEXT,
+                    new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            getSharedPreferences("estado", MODE_PRIVATE).edit()
+                                    .putString("language", value).apply();
+                            configureLanguage();
+                            dialog.dismiss();
+                            rebuildUi();
+                            showSettings();
+                        }
+                    }));
+        }
+
+        layout.addView(settingsLabel(I18n.t("INTERFAZ")));
         LinearLayout colsRow = new LinearLayout(this);
         colsRow.setOrientation(LinearLayout.HORIZONTAL);
         colsRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -3581,13 +3634,13 @@ public class MainActivity extends Activity {
         LinearLayout colsTexts = new LinearLayout(this);
         colsTexts.setOrientation(LinearLayout.VERTICAL);
         TextView colsTitle = new TextView(this);
-        colsTitle.setText("Stickers por pantalla");
+        colsTitle.setText(I18n.t("Stickers por pantalla"));
         colsTitle.setTextColor(COL_TEXT);
         colsTitle.setTextSize(14);
         colsTitle.setTypeface(Typeface.DEFAULT_BOLD);
         colsTexts.addView(colsTitle);
         TextView colsSub = new TextView(this);
-        colsSub.setText("Columnas de la rejilla");
+        colsSub.setText(I18n.t("Columnas de la rejilla"));
         colsSub.setTextColor(COL_MUTED);
         colsSub.setTextSize(11);
         colsSub.setPadding(0, dp(2), 0, 0);
@@ -3611,11 +3664,11 @@ public class MainActivity extends Activity {
             if (on) opt.setBackground(rounded(COL_BLUE, 99, 0, 0));
             if (on && darkBg) opt.setTextColor(COL_CARD_TEXT);
             opt.setClickable(true);
-            opt.setContentDescription(n + " columnas");
+            opt.setContentDescription(n + I18n.t(" columnas"));
             opt.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
-                    getSharedPreferences("estado", MODE_PRIVATE).edit()
-                            .putInt("grid_columns", cols).apply();
+                    getSharedPreferences(I18n.t("estado"), MODE_PRIVATE).edit()
+                            .putInt(I18n.t("grid_columns"), cols).apply();
                     if (grid != null) {
                         grid.setNumColumns(cols);
                         updateAll();
@@ -3633,8 +3686,8 @@ public class MainActivity extends Activity {
         colsLp.bottomMargin = dp(8);
         layout.addView(colsRow, colsLp);
 
-        layout.addView(settingsRow("🎨  Modificar logo",
-                "Acceso directo con un sticker en redondo", "›", 0, COL_MUTED,
+        layout.addView(settingsRow(I18n.t("🎨  Modificar logo"),
+                I18n.t("Acceso directo con un sticker en redondo"), I18n.t("›"), 0, COL_MUTED,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         dialog.dismiss();
@@ -3642,10 +3695,10 @@ public class MainActivity extends Activity {
                     }
                 }));
 
-        layout.addView(settingsLabel("APP"));
-        layout.addView(settingsRow("↻  Actualizar",
-                "Buscar en GitHub · estás en v" + Config.VERSION_NAME,
-                updateAvailable() ? "nueva " + knownRelease.tag : "›",
+        layout.addView(settingsLabel(I18n.t("APP")));
+        layout.addView(settingsRow(I18n.t("↻  Actualizar"),
+                I18n.t("Buscar en GitHub · estás en v") + Config.VERSION_NAME,
+                updateAvailable() ? I18n.t("nueva ") + knownRelease.tag : I18n.t("›"),
                 updateAvailable() ? COL_PEACH_BORDER : 0,
                 updateAvailable() ? 0xFF7A4D00 : COL_MUTED,
                 new View.OnClickListener() {
@@ -3654,8 +3707,8 @@ public class MainActivity extends Activity {
                         checkUpdateManually();
                     }
                 }));
-        layout.addView(settingsRow("🗑  Caché",
-                "Tamaño, limpiar ahora y borrado automático", "›", 0, COL_MUTED,
+        layout.addView(settingsRow(I18n.t("🗑  Caché"),
+                I18n.t("Tamaño, limpiar ahora y borrado automático"), I18n.t("›"), 0, COL_MUTED,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         dialog.dismiss();
@@ -3663,9 +3716,9 @@ public class MainActivity extends Activity {
                     }
                 }));
 
-        layout.addView(settingsLabel("LEGAL"));
-        layout.addView(settingsRow("Documento legal completo",
-                "Licencia no comercial, en GitHub", "↗", 0, COL_MUTED,
+        layout.addView(settingsLabel(I18n.t("LEGAL")));
+        layout.addView(settingsRow(I18n.t("Documento legal completo"),
+                I18n.t("Licencia no comercial, en GitHub"), I18n.t("↗"), 0, COL_MUTED,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         dialog.dismiss();
@@ -3680,7 +3733,7 @@ public class MainActivity extends Activity {
     // ---------- Actualización vía GitHub Releases ----------
 
     private SharedPreferences estadoPrefs() {
-        return getSharedPreferences("estado", MODE_PRIVATE);
+        return getSharedPreferences(I18n.t("estado"), MODE_PRIVATE);
     }
 
     private boolean updateAvailable() {
@@ -3689,13 +3742,13 @@ public class MainActivity extends Activity {
     }
 
     private void loadKnownRelease() {
-        String tag = estadoPrefs().getString("update_known_tag", "");
+        String tag = estadoPrefs().getString(I18n.t("update_known_tag"), I18n.t(""));
         if (tag == null || tag.isEmpty()) return;
         UpdateCheck.Release r = new UpdateCheck.Release();
         r.tag = tag;
-        r.version = tag.startsWith("v") ? tag.substring(1) : tag;
-        r.pageUrl = estadoPrefs().getString("update_known_page", "");
-        r.apkUrl = estadoPrefs().getString("update_known_apk", "");
+        r.version = tag.startsWith(I18n.t("v")) ? tag.substring(1) : tag;
+        r.pageUrl = estadoPrefs().getString(I18n.t("update_known_page"), I18n.t(""));
+        r.apkUrl = estadoPrefs().getString(I18n.t("update_known_apk"), I18n.t(""));
         knownRelease = r;
     }
 
@@ -3705,7 +3758,7 @@ public class MainActivity extends Activity {
      * poco (7 días para esa misma versión), popup pastel.
      */
     private void maybeCheckUpdateOnOpen(boolean busy) {
-        long last = estadoPrefs().getLong("update_last_check", 0L);
+        long last = estadoPrefs().getLong(I18n.t("update_last_check"), 0L);
         if (System.currentTimeMillis() - last < 24L * 3600 * 1000) {
             if (!busy && updateAvailable()) maybeShowUpdatePopup();
             return;
@@ -3719,8 +3772,8 @@ public class MainActivity extends Activity {
 
     private void maybeShowUpdatePopup() {
         SharedPreferences prefs = estadoPrefs();
-        String dismissed = prefs.getString("update_dismissed_tag", "");
-        long dismissedAt = prefs.getLong("update_dismissed_at", 0L);
+        String dismissed = prefs.getString(I18n.t("update_dismissed_tag"), I18n.t(""));
+        long dismissedAt = prefs.getLong(I18n.t("update_dismissed_at"), 0L);
         if (knownRelease.tag.equals(dismissed)
                 && System.currentTimeMillis() - dismissedAt
                         < 7L * 24 * 3600 * 1000) return;
@@ -3730,20 +3783,20 @@ public class MainActivity extends Activity {
     /** Comprobación manual desde Ajustes, con feedback siempre. */
     private void checkUpdateManually() {
         if (checkingUpdate) {
-            toast("Buscando actualización…");
+            toast(I18n.t("Buscando actualización…"));
             return;
         }
-        toast("Buscando actualización en GitHub…");
+        toast(I18n.t("Buscando actualización en GitHub…"));
         fetchLatestRelease(new UpdateCallback() {
             @Override public void onResult(UpdateCheck.Release r) {
                 if (r == null) {
-                    toast("No se pudo comprobar: revisa tu conexión "
-                            + "e inténtalo otra vez.");
+                    toast(I18n.t("No se pudo comprobar: revisa tu conexión ")
+                            + I18n.t("e inténtalo otra vez."));
                 } else if (updateAvailable()) {
                     showUpdatePopup();
                 } else {
-                    toast("Estás al día: Zticky v" + Config.VERSION_NAME
-                            + " es la última versión.");
+                    toast(I18n.t("Estás al día: Zticky v") + Config.VERSION_NAME
+                            + I18n.t(" es la última versión."));
                 }
             }
         });
@@ -3766,10 +3819,10 @@ public class MainActivity extends Activity {
                             Config.GITHUB_LATEST_RELEASE_API).openConnection();
                     conn.setConnectTimeout(8000);
                     conn.setReadTimeout(8000);
-                    conn.setRequestProperty("Accept",
-                            "application/vnd.github+json");
-                    conn.setRequestProperty("User-Agent",
-                            "Zticky/" + Config.VERSION_NAME);
+                    conn.setRequestProperty(I18n.t("Accept"),
+                            I18n.t("application/vnd.github+json"));
+                    conn.setRequestProperty(I18n.t("User-Agent"),
+                            I18n.t("Zticky/") + Config.VERSION_NAME);
                     if (conn.getResponseCode() == 200) {
                         StringBuilder sb = new StringBuilder();
                         BufferedReader br = new BufferedReader(
@@ -3792,11 +3845,11 @@ public class MainActivity extends Activity {
                         if (r != null) {
                             knownRelease = r;
                             estadoPrefs().edit()
-                                    .putLong("update_last_check",
+                                    .putLong(I18n.t("update_last_check"),
                                             System.currentTimeMillis())
-                                    .putString("update_known_tag", r.tag)
-                                    .putString("update_known_page", r.pageUrl)
-                                    .putString("update_known_apk", r.apkUrl)
+                                    .putString(I18n.t("update_known_tag"), r.tag)
+                                    .putString(I18n.t("update_known_page"), r.pageUrl)
+                                    .putString(I18n.t("update_known_apk"), r.apkUrl)
                                     .apply();
                         }
                         if (!isFinishing()) cb.onResult(r);
@@ -3819,7 +3872,7 @@ public class MainActivity extends Activity {
         layout.setPadding(dp(24), dp(28), dp(24), dp(24));
         scroll.addView(layout);
         TextView icon = new TextView(this);
-        icon.setText("↻");
+        icon.setText(I18n.t("↻"));
         icon.setTextColor(COL_BLUE_TEXT);
         icon.setTextSize(26);
         icon.setTypeface(Typeface.DEFAULT_BOLD);
@@ -3830,29 +3883,29 @@ public class MainActivity extends Activity {
         ilp.gravity = Gravity.CENTER_HORIZONTAL;
         ilp.bottomMargin = dp(14);
         layout.addView(icon, ilp);
-        TextView title = dialogTitle("Actualización disponible");
+        TextView title = dialogTitle(I18n.t("Actualización disponible"));
         title.setGravity(Gravity.CENTER);
         layout.addView(title);
-        TextView body = dialogBody("Hay una versión nueva de Zticky en "
-                + "GitHub. Puedes descargarla e instalarla encima, "
-                + "sin perder tus datos.");
+        TextView body = dialogBody(I18n.t("Hay una versión nueva de Zticky en ")
+                + I18n.t("GitHub. Puedes descargarla e instalarla encima, ")
+                + I18n.t("sin perder tus datos."));
         body.setGravity(Gravity.CENTER);
         layout.addView(body);
         LinearLayout versions = new LinearLayout(this);
         versions.setOrientation(LinearLayout.HORIZONTAL);
-        versions.addView(versionBox("Tu versión", "v" + Config.VERSION_NAME),
+        versions.addView(versionBox(I18n.t("Tu versión"), I18n.t("v") + Config.VERSION_NAME),
                 new LinearLayout.LayoutParams(0,
                         ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         vlp.leftMargin = dp(8);
-        versions.addView(versionBox("Nueva", r.tag), vlp);
+        versions.addView(versionBox(I18n.t("Nueva"), r.tag), vlp);
         LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
         rowLp.bottomMargin = dp(14);
         layout.addView(versions, rowLp);
-        Button download = dialogButton("Descargar de GitHub",
+        Button download = dialogButton(I18n.t("Descargar de GitHub"),
                 COL_BLUE, COL_BLUE_TEXT);
         download.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -3862,12 +3915,12 @@ public class MainActivity extends Activity {
             }
         });
         layout.addView(download);
-        Button later = dialogButton("Ahora no", COL_SURFACE2, COL_TEXT);
+        Button later = dialogButton(I18n.t("Ahora no"), COL_SURFACE2, COL_TEXT);
         later.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 estadoPrefs().edit()
-                        .putString("update_dismissed_tag", r.tag)
-                        .putLong("update_dismissed_at",
+                        .putString(I18n.t("update_dismissed_tag"), r.tag)
+                        .putLong(I18n.t("update_dismissed_at"),
                                 System.currentTimeMillis())
                         .apply();
                 dialog.dismiss();
@@ -3875,8 +3928,8 @@ public class MainActivity extends Activity {
         });
         layout.addView(later);
         TextView note = new TextView(this);
-        note.setText("La app comprueba GitHub de vez en cuando. "
-                + "Nada se instala solo: tú decides.");
+        note.setText(I18n.t("La app comprueba GitHub de vez en cuando. ")
+                + I18n.t("Nada se instala solo: tú decides."));
         note.setTextColor(COL_MUTED);
         note.setTextSize(11);
         note.setGravity(Gravity.CENTER);
@@ -3911,7 +3964,7 @@ public class MainActivity extends Activity {
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
         } catch (ActivityNotFoundException e) {
-            toast("No se pudo abrir el enlace.");
+            toast(I18n.t("No se pudo abrir el enlace."));
         }
     }
 
@@ -3921,11 +3974,11 @@ public class MainActivity extends Activity {
 
     /** Candidato a logo: pin, imagen local o póster GIF. */
     private static class LogoCandidate {
-        String key = "";
-        String thumbUrl = "";
-        String fullUrl = "";
-        String localUri = "";
-        String posterPath = "";
+        String key = I18n.t("");
+        String thumbUrl = I18n.t("");
+        String fullUrl = I18n.t("");
+        String localUri = I18n.t("");
+        String posterPath = I18n.t("");
     }
 
     private List<LogoCandidate> logoCandidates() {
@@ -3948,7 +4001,7 @@ public class MainActivity extends Activity {
         for (GifIndex.Item item : gifs) {
             if (out.size() >= 72) break;
             LogoCandidate c = new LogoCandidate();
-            c.key = "gif:" + item.id;
+            c.key = I18n.t("gif:") + item.id;
             c.posterPath = gifLibrary.posterFile(item).getAbsolutePath();
             if (seen.add(c.key)) out.add(c);
         }
@@ -3956,7 +4009,7 @@ public class MainActivity extends Activity {
     }
 
     private File customLogoFile() {
-        return new File(getFilesDir(), "logo_custom.png");
+        return new File(getFilesDir(), I18n.t("logo_custom.png"));
     }
 
     /** Bitmap redondo (círculo) a partir del recorte inteligente. */
@@ -4030,12 +4083,12 @@ public class MainActivity extends Activity {
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(dp(22), dp(26), dp(22), dp(24));
         scroll.addView(layout);
-        layout.addView(dialogTitle("🎨 Modificar logo"));
-        layout.addView(dialogBody("Elige un sticker de tu tablero y quedará "
-                + "como acceso directo redondito en tu pantalla de inicio, "
-                + "centrado en lo importante. El logo de Zticky se queda "
-                + "en el cajón de apps: Android no deja cambiarlo por "
-                + "una imagen cualquiera."));
+        layout.addView(dialogTitle(I18n.t("🎨 Modificar logo")));
+        layout.addView(dialogBody(I18n.t("Elige un sticker de tu tablero y quedará ")
+                + I18n.t("como acceso directo redondito en tu pantalla de inicio, ")
+                + I18n.t("centrado en lo importante. El logo de Zticky se queda ")
+                + I18n.t("en el cajón de apps: Android no deja cambiarlo por ")
+                + I18n.t("una imagen cualquiera.")));
 
         // Logo actual: el elegido antes o el de Zticky por defecto.
         LinearLayout current = new LinearLayout(this);
@@ -4046,8 +4099,8 @@ public class MainActivity extends Activity {
         ImageView currentIcon = new ImageView(this);
         currentIcon.setScaleType(ImageView.ScaleType.CENTER_CROP);
         File saved = customLogoFile();
-        String savedKey = getSharedPreferences("estado", MODE_PRIVATE)
-                .getString("logo_key", "");
+        String savedKey = getSharedPreferences(I18n.t("estado"), MODE_PRIVATE)
+                .getString(I18n.t("logo_key"), I18n.t(""));
         if (saved.exists() && savedKey != null && !savedKey.isEmpty()) {
             Bitmap bmp = BitmapFactory.decodeFile(saved.getAbsolutePath());
             if (bmp != null) currentIcon.setImageBitmap(bmp);
@@ -4061,8 +4114,8 @@ public class MainActivity extends Activity {
         current.addView(currentIcon, new LinearLayout.LayoutParams(dp(56), dp(56)));
         TextView currentText = new TextView(this);
         currentText.setText(savedKey != null && !savedKey.isEmpty()
-                ? "Logo actual\nTu sticker elegido"
-                : "Logo actual\nEl de Zticky por defecto");
+                ? I18n.t("Logo actual\nTu sticker elegido")
+                : I18n.t("Logo actual\nEl de Zticky por defecto"));
         currentText.setTextColor(COL_TEXT);
         currentText.setTextSize(14);
         currentText.setPadding(dp(12), 0, 0, 0);
@@ -4075,8 +4128,8 @@ public class MainActivity extends Activity {
 
         final List<LogoCandidate> candidates = logoCandidates();
         if (candidates.isEmpty()) {
-            layout.addView(dialogBody("Todavía no hay pines cargados. "
-                    + "Carga tu tablero primero y vuelve aquí."));
+            layout.addView(dialogBody(I18n.t("Todavía no hay pines cargados. ")
+                    + I18n.t("Carga tu tablero primero y vuelve aquí.")));
         }
 
         // Previa redonda grande y pequeña.
@@ -4090,7 +4143,7 @@ public class MainActivity extends Activity {
         bigBox.setGravity(Gravity.CENTER_HORIZONTAL);
         bigBox.addView(previewBig, new LinearLayout.LayoutParams(dp(96), dp(96)));
         TextView bigLabel = new TextView(this);
-        bigLabel.setText("Zticky");
+        bigLabel.setText(I18n.t("Zticky"));
         bigLabel.setTextColor(COL_TEXT);
         bigLabel.setTextSize(12);
         bigLabel.setGravity(Gravity.CENTER);
@@ -4104,7 +4157,7 @@ public class MainActivity extends Activity {
         smallBox.setPadding(dp(18), 0, 0, 0);
         smallBox.addView(previewSmall, new LinearLayout.LayoutParams(dp(52), dp(52)));
         TextView smallLabel = new TextView(this);
-        smallLabel.setText("Zticky");
+        smallLabel.setText(I18n.t("Zticky"));
         smallLabel.setTextColor(COL_TEXT);
         smallLabel.setTextSize(11);
         smallLabel.setGravity(Gravity.CENTER);
@@ -4116,7 +4169,7 @@ public class MainActivity extends Activity {
         previewLp.bottomMargin = dp(14);
         layout.addView(previewRow, previewLp);
 
-        final Button use = dialogButton("Usar como logo", COL_LAV, COL_LAV_TEXT);
+        final Button use = dialogButton(I18n.t("Usar como logo"), COL_LAV, COL_LAV_TEXT);
         use.setEnabled(false);
         use.setAlpha(0.45f);
         final LogoCandidate[] chosen = new LogoCandidate[1];
@@ -4160,7 +4213,7 @@ public class MainActivity extends Activity {
                                     @Override public void run() {
                                         if (chosen[0] != candidate) return;
                                         if (bmp == null) {
-                                            toast("No se pudo cargar ese sticker.");
+                                            toast(I18n.t("No se pudo cargar ese sticker."));
                                             return;
                                         }
                                         chosenBitmap[0] = bmp;
@@ -4193,7 +4246,7 @@ public class MainActivity extends Activity {
             }
         });
         layout.addView(use);
-        Button revert = dialogButton("Volver al logo de Zticky",
+        Button revert = dialogButton(I18n.t("Volver al logo de Zticky"),
                 COL_SURFACE2, COL_TEXT);
         revert.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -4201,7 +4254,7 @@ public class MainActivity extends Activity {
             }
         });
         layout.addView(revert);
-        Button cancel = dialogButton("Cancelar", COL_SURFACE2, COL_MUTED);
+        Button cancel = dialogButton(I18n.t("Cancelar"), COL_SURFACE2, COL_MUTED);
         cancel.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { dialog.dismiss(); }
         });
@@ -4214,8 +4267,8 @@ public class MainActivity extends Activity {
     private boolean pinLogoShortcut(LogoCandidate candidate, Bitmap src) {
         ShortcutManager manager = getSystemService(ShortcutManager.class);
         if (manager == null || !manager.isRequestPinShortcutSupported()) {
-            toast("Tu pantalla de inicio no deja fijar accesos directos "
-                    + "desde la app. Prueba con otro launcher.");
+            toast(I18n.t("Tu pantalla de inicio no deja fijar accesos directos ")
+                    + I18n.t("desde la app. Prueba con otro launcher."));
             return false;
         }
         try {
@@ -4224,8 +4277,8 @@ public class MainActivity extends Activity {
             intent.setComponent(new ComponentName(this, MainActivity.class));
             intent.addCategory(Intent.CATEGORY_LAUNCHER);
             ShortcutInfo info = new ShortcutInfo.Builder(this, LOGO_SHORTCUT_ID)
-                    .setShortLabel("Zticky")
-                    .setLongLabel("Zticky")
+                    .setShortLabel(I18n.t("Zticky"))
+                    .setLongLabel(I18n.t("Zticky"))
                     .setIcon(Icon.createWithAdaptiveBitmap(adaptive))
                     .setIntent(intent)
                     .build();
@@ -4246,23 +4299,23 @@ public class MainActivity extends Activity {
                     new java.io.FileOutputStream(customLogoFile());
             round.compress(Bitmap.CompressFormat.PNG, 100, out);
             out.close();
-            getSharedPreferences("estado", MODE_PRIVATE).edit()
-                    .putString("logo_key", candidate.key).apply();
+            getSharedPreferences(I18n.t("estado"), MODE_PRIVATE).edit()
+                    .putString(I18n.t("logo_key"), candidate.key).apply();
             if (alreadyPinned) {
-                toast("Acceso directo actualizado con tu sticker.");
+                toast(I18n.t("Acceso directo actualizado con tu sticker."));
                 return true;
             }
             boolean requested = manager.requestPinShortcut(info, null);
             if (!requested) {
-                toast("Tu pantalla de inicio no aceptó fijar el acceso. "
-                        + "Inténtalo de nuevo o revisa el launcher.");
+                toast(I18n.t("Tu pantalla de inicio no aceptó fijar el acceso. ")
+                        + I18n.t("Inténtalo de nuevo o revisa el launcher."));
                 return false;
             }
-            toast("Confirma en tu pantalla de inicio para fijar Zticky "
-                    + "con tu sticker.");
+            toast(I18n.t("Confirma en tu pantalla de inicio para fijar Zticky ")
+                    + I18n.t("con tu sticker."));
             return true;
         } catch (Exception e) {
-            toast("No se pudo crear el acceso directo: " + e.getMessage());
+            toast(I18n.t("No se pudo crear el acceso directo: ") + e.getMessage());
             return false;
         }
     }
@@ -4277,8 +4330,8 @@ public class MainActivity extends Activity {
                 manager.removeDynamicShortcuts(ids);
             }
         } catch (Exception ignored) { }
-        getSharedPreferences("estado", MODE_PRIVATE).edit()
-                .remove("logo_key").apply();
+        getSharedPreferences(I18n.t("estado"), MODE_PRIVATE).edit()
+                .remove(I18n.t("logo_key")).apply();
         customLogoFile().delete();
         final Dialog dialog = new Dialog(this,
                 android.R.style.Theme_Material_NoActionBar);
@@ -4286,13 +4339,13 @@ public class MainActivity extends Activity {
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(dp(24), dp(28), dp(24), dp(24));
         layout.setBackgroundColor(COL_BG);
-        layout.addView(dialogTitle("Logo de Zticky"));
-        layout.addView(dialogBody("Elección olvidada: el logo por defecto "
-                + "sigue en el cajón de apps. Si fijaste el acceso con "
-                + "tu sticker, Android no deja borrarlo desde la app: "
-                + "mantenlo pulsado en tu pantalla de inicio y quítalo "
-                + "desde ahí."));
-        Button ok = dialogButton("Entendido", COL_BLUE_LIGHT, COL_BLUE_TEXT);
+        layout.addView(dialogTitle(I18n.t("Logo de Zticky")));
+        layout.addView(dialogBody(I18n.t("Elección olvidada: el logo por defecto ")
+                + I18n.t("sigue en el cajón de apps. Si fijaste el acceso con ")
+                + I18n.t("tu sticker, Android no deja borrarlo desde la app: ")
+                + I18n.t("mantenlo pulsado en tu pantalla de inicio y quítalo ")
+                + I18n.t("desde ahí.")));
+        Button ok = dialogButton(I18n.t("Entendido"), COL_BLUE_LIGHT, COL_BLUE_TEXT);
         ok.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 dialog.dismiss();
@@ -4312,10 +4365,10 @@ public class MainActivity extends Activity {
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(dp(24), dp(28), dp(24), dp(24));
         layout.setBackgroundColor(COL_BG);
-        layout.addView(dialogTitle("Compartir Zticky"));
-        layout.addView(dialogBody("Se comparte un texto breve con el enlace "
-                + "de descarga en GitHub. Sin datos personales."));
-        Button whatsapp = dialogButton("Compartir por WhatsApp", COL_MINT, COL_MINT_TEXT);
+        layout.addView(dialogTitle(I18n.t("Compartir Zticky")));
+        layout.addView(dialogBody(I18n.t("Se comparte un texto breve con el enlace ")
+                + I18n.t("de descarga en GitHub. Sin datos personales.")));
+        Button whatsapp = dialogButton(I18n.t("Compartir por WhatsApp"), COL_MINT, COL_MINT_TEXT);
         whatsapp.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 dialog.dismiss();
@@ -4323,7 +4376,7 @@ public class MainActivity extends Activity {
             }
         });
         layout.addView(whatsapp);
-        Button other = dialogButton("Otras apps", COL_BLUE_LIGHT, COL_BLUE_TEXT);
+        Button other = dialogButton(I18n.t("Otras apps"), COL_BLUE_LIGHT, COL_BLUE_TEXT);
         other.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 dialog.dismiss();
@@ -4331,7 +4384,7 @@ public class MainActivity extends Activity {
             }
         });
         layout.addView(other);
-        Button cancel = dialogButton("Cancelar", COL_SURFACE2, COL_TEXT);
+        Button cancel = dialogButton(I18n.t("Cancelar"), COL_SURFACE2, COL_TEXT);
         cancel.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { dialog.dismiss(); }
         });
@@ -4342,23 +4395,23 @@ public class MainActivity extends Activity {
 
     private void shareApp(boolean whatsappOnly) {
         Intent send = new Intent(Intent.ACTION_SEND);
-        send.setType("text/plain");
-        send.putExtra(Intent.EXTRA_SUBJECT, "Zticky");
+        send.setType(I18n.t("text/plain"));
+        send.putExtra(Intent.EXTRA_SUBJECT, I18n.t("Zticky"));
         send.putExtra(Intent.EXTRA_TEXT, Config.shareText());
         if (whatsappOnly) {
-            send.setPackage("com.whatsapp");
+            send.setPackage(I18n.t("com.whatsapp"));
             try {
                 startActivity(send);
                 return;
             } catch (ActivityNotFoundException e) {
                 send.setPackage(null);
-                toast("WhatsApp no está instalado; elige otra app.");
+                toast(I18n.t("WhatsApp no está instalado; elige otra app."));
             }
         }
         try {
-            startActivity(Intent.createChooser(send, "Compartir Zticky"));
+            startActivity(Intent.createChooser(send, I18n.t("Compartir Zticky")));
         } catch (ActivityNotFoundException e) {
-            toast("No hay apps para compartir.");
+            toast(I18n.t("No hay apps para compartir."));
         }
     }
 
@@ -4366,7 +4419,7 @@ public class MainActivity extends Activity {
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(REPORT_URL)));
         } catch (ActivityNotFoundException e) {
-            toast("No hay navegador para abrir GitHub.");
+            toast(I18n.t("No hay navegador para abrir GitHub."));
         }
     }
 
@@ -4388,12 +4441,12 @@ public class MainActivity extends Activity {
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setBackgroundColor(COL_BG);
         layout.setPadding(dp(22), dp(26), dp(22), dp(24));
-        layout.addView(dialogTitle("Pinterest"));
+        layout.addView(dialogTitle(I18n.t("Pinterest")));
         String user = store.getAccountUsername();
-        layout.addView(dialogBody("Sesión iniciada"
-                + (user.isEmpty() ? "" : " como " + user)
-                + ". Puedes ver tus tableros o cerrar la sesión."));
-        Button boards = dialogButton("Ver mis tableros",
+        layout.addView(dialogBody(I18n.t("Sesión iniciada")
+                + (user.isEmpty() ? I18n.t("") : I18n.t(" como ") + user)
+                + I18n.t(". Puedes ver tus tableros o cerrar la sesión.")));
+        Button boards = dialogButton(I18n.t("Ver mis tableros"),
                 COL_BLUE, COL_BLUE_TEXT);
         boards.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -4402,7 +4455,7 @@ public class MainActivity extends Activity {
             }
         });
         layout.addView(boards);
-        Button logout = dialogButton("Cerrar sesión de Pinterest",
+        Button logout = dialogButton(I18n.t("Cerrar sesión de Pinterest"),
                 COL_PINK, COL_PINK_TEXT);
         logout.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -4411,7 +4464,7 @@ public class MainActivity extends Activity {
             }
         });
         layout.addView(logout);
-        Button cancel = dialogButton("Cancelar", COL_SURFACE2, COL_MUTED);
+        Button cancel = dialogButton(I18n.t("Cancelar"), COL_SURFACE2, COL_MUTED);
         cancel.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { dialog.dismiss(); }
         });
@@ -4428,15 +4481,15 @@ public class MainActivity extends Activity {
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setBackgroundColor(COL_BG);
         layout.setPadding(dp(22), dp(26), dp(22), dp(24));
-        layout.addView(dialogTitle("¿Cerrar sesión?"));
-        layout.addView(dialogBody("Se borran las cookies de Pinterest y "
-                + "el usuario guardado en este móvil. Se conservan tu "
-                + "tablero elegido, la caché, los exportados, las "
-                + "carpetas locales y tu biblioteca GIF. Sin sesión "
-                + "podrás pegar el enlace de un tablero público "
-                + "(Pinterest limita la carga a unos 25 pines) o "
-                + "volver a entrar con tu correo."));
-        Button logout = dialogButton("Sí, cerrar sesión",
+        layout.addView(dialogTitle(I18n.t("¿Cerrar sesión?")));
+        layout.addView(dialogBody(I18n.t("Se borran las cookies de Pinterest y ")
+                + I18n.t("el usuario guardado en este móvil. Se conservan tu ")
+                + I18n.t("tablero elegido, la caché, los exportados, las ")
+                + I18n.t("carpetas locales y tu biblioteca GIF. Sin sesión ")
+                + I18n.t("podrás pegar el enlace de un tablero público ")
+                + I18n.t("(Pinterest limita la carga a unos 25 pines) o ")
+                + I18n.t("volver a entrar con tu correo.")));
+        Button logout = dialogButton(I18n.t("Sí, cerrar sesión"),
                 COL_PINK, COL_PINK_TEXT);
         logout.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -4445,7 +4498,7 @@ public class MainActivity extends Activity {
             }
         });
         layout.addView(logout);
-        Button cancel = dialogButton("Cancelar", COL_SURFACE2, COL_MUTED);
+        Button cancel = dialogButton(I18n.t("Cancelar"), COL_SURFACE2, COL_MUTED);
         cancel.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { dialog.dismiss(); }
         });
@@ -4458,7 +4511,7 @@ public class MainActivity extends Activity {
         PinterestClient.logout();
         store.clearAccountUsername();
         pendingAfterLogin = 0;
-        toast("Sesión de Pinterest cerrada");
+        toast(I18n.t("Sesión de Pinterest cerrada"));
         refreshDrawer();
         updateAll();
     }
@@ -4487,7 +4540,7 @@ public class MainActivity extends Activity {
             }
         } catch (Exception e) {
             helpBuilt = false;
-            toast("No se pudo abrir la ayuda");
+            toast(I18n.t("No se pudo abrir la ayuda"));
             return;
         }
         helpOverlay.setVisibility(View.VISIBLE);
@@ -4554,25 +4607,25 @@ public class MainActivity extends Activity {
         LinearLayout titles = new LinearLayout(this);
         titles.setOrientation(LinearLayout.VERTICAL);
         TextView title = new TextView(this);
-        title.setText("❓  Cómo funciona Zticky");
+        title.setText(I18n.t("❓  Cómo funciona Zticky"));
         title.setTextColor(COL_TEXT);
         title.setTextSize(21);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         titles.addView(title);
         TextView sub = new TextView(this);
-        sub.setText("De tu tablero de Pinterest a WhatsApp, paso a paso.");
+        sub.setText(I18n.t("De tu tablero de Pinterest a WhatsApp, paso a paso."));
         sub.setTextColor(COL_MUTED);
         sub.setTextSize(13);
         sub.setPadding(0, dp(3), dp(44), dp(14));
         titles.addView(sub);
         head.addView(titles);
         TextView closeX = new TextView(this);
-        closeX.setText("✕");
+        closeX.setText(I18n.t("✕"));
         closeX.setTextColor(COL_MUTED);
         closeX.setTextSize(17);
         closeX.setGravity(Gravity.CENTER);
         closeX.setBackground(rounded(COL_SURFACE2, 99, 0, 0));
-        closeX.setContentDescription("Cerrar ayuda");
+        closeX.setContentDescription(I18n.t("Cerrar ayuda"));
         closeX.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { closeHelp(); }
         });
@@ -4582,77 +4635,77 @@ public class MainActivity extends Activity {
         content.addView(head);
 
         String[][] steps = {
-                {"1", "📌  Elige tu tablero",
-                        "Inicia sesión en Pinterest con correo para ver todos "
-                                + "tus tableros y pines, o pega el enlace de un "
-                                + "tablero público. Ojo: sin sesión, Pinterest "
-                                + "limita la carga a unos 25 pines."},
-                {"2", "🗂  Filtra y carga más",
-                        "Todo / Hoy / Ayer / 7 días, siempre en una línea. "
-                                + "+50 carga de 50 en 50 y Todo el tablero entero. "
-                                + "Tira hacia abajo desde arriba para refrescar. "
-                                + "Ningún pin se duplica: cada sticker se "
-                                + "comprueba al cargar y solo aparece una vez."},
-                {"3", "✓  Selecciona stickers",
-                        "Toca los que quieras: borde melocotón y tick. Los que "
-                                + "ya exportaste no salen en el feed normal; el "
-                                + "globito lavanda «◎ Exportadas» de abajo a "
-                                + "la izquierda es un filtro exclusivo: pulsado "
-                                + "solo ves las exportadas en gris, sin ninguna "
-                                + "en color, y puedes repetirlas. ¿Alguno se "
-                                + "exportó y no sale en gris? Mantén pulsado "
-                                + "un sticker, elige varios y toca abajo "
-                                + "«✓ Marcar como exportado»; la ✕ Cancelar "
-                                + "sale sin marcar nada."},
-                {"4", "💬  Crea la carpeta",
-                        "Botón WhatsApp ↗: ponle nombre (de 3 a 30 stickers) "
-                                + "y WhatsApp te pedirá confirmar la carpeta."},
-                {"5", "▶  GIF animados",
-                        "Botón ▶ GIF: pega enlaces de X/Twitter o .gif/.mp4, "
-                                + "o comparte el enlace a Zticky. Van en su "
-                                + "propia carpeta animada. Pulsación larga: borrar. "
-                                + "Aquí no hay globito de exportadas: los GIF "
-                                + "exportados siguen en gris."},
-                {"6", "📁  Carpetas locales",
-                        "En ⋯ elige una carpeta del móvil: sus imágenes entran "
-                                + "como stickers «local» y sus GIF/vídeos al modo GIF. "
-                                + "Solo se concede permiso a esa carpeta."},
-                {"7", "🗑  Caché bajo control",
-                        "En ⚙ Ajustes ves cuánto ocupan pines e imágenes "
-                                + "guardados. Borra ahora o programa el borrado "
-                                + "cada 7/30/90 días o al llegar a 100 MB–2 GB. "
-                                + "No toca tu tablero, sesión, carpetas ni "
-                                + "exportados."},
-                {"8", "👀  Muestra",
-                        "En ⋯, un tablero de memes de muestra con captura de "
-                                + "cómo se ve la app cargada. Solo se usa si tocas "
-                                + "«Probar con este tablero»; nunca viene precargado."},
-                {"9", "🔐  Tu sesión de Pinterest",
-                        "En ⋯, Pinterest lleva ✓ verde con sesión. Ahí puedes "
-                                + "ver tus tableros o cerrar sesión (con confirmación; "
-                                + "se conservan tablero, caché y exportados)."},
-                {"10", "🎨  Modificar logo",
-                        "En ⚙ Ajustes elige un sticker y se crea un acceso "
-                                + "directo en "
-                                + "tu pantalla de inicio, redondo y centrado. El "
-                                + "logo de Zticky se queda en el cajón de apps."},
-                {"11", "⚙  Ajustes y actualización",
-                        "La rueda ⚙ de la barra abre Ajustes: fondo blanco, "
-                                + "negro o el del sistema (siempre pastel), "
-                                + "stickers por pantalla, logo, caché y "
-                                + "«↻ Actualizar». La app comprueba GitHub de "
-                                + "vez en cuando y te avisa si hay versión "
-                                + "nueva (puntito en la rueda); descargas e "
-                                + "instalas encima sin perder datos, nada se "
-                                + "instala solo y no pasa por Google Play."},
-                {"12", "↗  Compartir, apoyar y legal",
-                        "Abajo en ⋯, los globitos: Ayuda, Compartir Zticky "
-                                + "por WhatsApp u otras redes con el enlace de "
-                                + "descarga, Reportar un problema en GitHub y "
-                                + "☕ Apoyar: donación voluntaria a Z en Ko-fi. "
-                                + "La app es gratis y donar no desbloquea "
-                                + "nada. Debajo, en pequeñito, el apartado "
-                                + "legal completo enlazado a GitHub."},
+                {I18n.t("1"), I18n.t("📌  Elige tu tablero"),
+                        I18n.t("Inicia sesión en Pinterest con correo para ver todos ")
+                                + I18n.t("tus tableros y pines, o pega el enlace de un ")
+                                + I18n.t("tablero público. Ojo: sin sesión, Pinterest ")
+                                + I18n.t("limita la carga a unos 25 pines.")},
+                {I18n.t("2"), I18n.t("🗂  Filtra y carga más"),
+                        I18n.t("Todo / Hoy / Ayer / 7 días, siempre en una línea. ")
+                                + I18n.t("+50 carga de 50 en 50 y Todo el tablero entero. ")
+                                + I18n.t("Tira hacia abajo desde arriba para refrescar. ")
+                                + I18n.t("Ningún pin se duplica: cada sticker se ")
+                                + I18n.t("comprueba al cargar y solo aparece una vez.")},
+                {I18n.t("3"), I18n.t("✓  Selecciona stickers"),
+                        I18n.t("Toca los que quieras: borde melocotón y tick. Los que ")
+                                + I18n.t("ya exportaste no salen en el feed normal; el ")
+                                + I18n.t("globito lavanda «◎ Exportadas» de abajo a ")
+                                + I18n.t("la izquierda es un filtro exclusivo: pulsado ")
+                                + I18n.t("solo ves las exportadas en gris, sin ninguna ")
+                                + I18n.t("en color, y puedes repetirlas. ¿Alguno se ")
+                                + I18n.t("exportó y no sale en gris? Mantén pulsado ")
+                                + I18n.t("un sticker, elige varios y toca abajo ")
+                                + I18n.t("«✓ Marcar como exportado»; la ✕ Cancelar ")
+                                + I18n.t("sale sin marcar nada.")},
+                {I18n.t("4"), I18n.t("💬  Crea la carpeta"),
+                        I18n.t("Botón WhatsApp ↗: ponle nombre (de 3 a 30 stickers) ")
+                                + I18n.t("y WhatsApp te pedirá confirmar la carpeta.")},
+                {I18n.t("5"), I18n.t("▶  GIF animados"),
+                        I18n.t("Botón ▶ GIF: pega enlaces de X/Twitter o .gif/.mp4, ")
+                                + I18n.t("o comparte el enlace a Zticky. Van en su ")
+                                + I18n.t("propia carpeta animada. Pulsación larga: borrar. ")
+                                + I18n.t("Aquí no hay globito de exportadas: los GIF ")
+                                + I18n.t("exportados siguen en gris.")},
+                {I18n.t("6"), I18n.t("📁  Carpetas locales"),
+                        I18n.t("En ⋯ elige una carpeta del móvil: sus imágenes entran ")
+                                + I18n.t("como stickers «local» y sus GIF/vídeos al modo GIF. ")
+                                + I18n.t("Solo se concede permiso a esa carpeta.")},
+                {I18n.t("7"), I18n.t("🗑  Caché bajo control"),
+                        I18n.t("En ⚙ Ajustes ves cuánto ocupan pines e imágenes ")
+                                + I18n.t("guardados. Borra ahora o programa el borrado ")
+                                + I18n.t("cada 7/30/90 días o al llegar a 100 MB–2 GB. ")
+                                + I18n.t("No toca tu tablero, sesión, carpetas ni ")
+                                + I18n.t("exportados.")},
+                {I18n.t("8"), I18n.t("👀  Muestra"),
+                        I18n.t("En ⋯, un tablero de memes de muestra con captura de ")
+                                + I18n.t("cómo se ve la app cargada. Solo se usa si tocas ")
+                                + I18n.t("«Probar con este tablero»; nunca viene precargado.")},
+                {I18n.t("9"), I18n.t("🔐  Tu sesión de Pinterest"),
+                        I18n.t("En ⋯, Pinterest lleva ✓ verde con sesión. Ahí puedes ")
+                                + I18n.t("ver tus tableros o cerrar sesión (con confirmación; ")
+                                + I18n.t("se conservan tablero, caché y exportados).")},
+                {I18n.t("10"), I18n.t("🎨  Modificar logo"),
+                        I18n.t("En ⚙ Ajustes elige un sticker y se crea un acceso ")
+                                + I18n.t("directo en ")
+                                + I18n.t("tu pantalla de inicio, redondo y centrado. El ")
+                                + I18n.t("logo de Zticky se queda en el cajón de apps.")},
+                {I18n.t("11"), I18n.t("⚙  Ajustes, idioma y actualización"),
+                        I18n.t("La rueda ⚙ de la barra abre Ajustes: fondo blanco, ")
+                                + I18n.t("negro o el del sistema (siempre pastel), ")
+                                + I18n.t("idioma Automático/Español/English, stickers por pantalla, logo, caché y ")
+                                + I18n.t("«↻ Actualizar». La app comprueba GitHub de ")
+                                + I18n.t("vez en cuando y te avisa si hay versión ")
+                                + I18n.t("nueva (puntito en la rueda); descargas e ")
+                                + I18n.t("instalas encima sin perder datos, nada se ")
+                                + I18n.t("instala solo y no pasa por Google Play.")},
+                {I18n.t("12"), I18n.t("↗  Compartir, apoyar y legal"),
+                        I18n.t("Abajo en ⋯, los globitos: Ayuda, Compartir Zticky ")
+                                + I18n.t("por WhatsApp u otras redes con el enlace de ")
+                                + I18n.t("descarga, Reportar un problema en GitHub y ")
+                                + I18n.t("☕ Apoyar: donación voluntaria a Z en Ko-fi. ")
+                                + I18n.t("La app es gratis y donar no desbloquea ")
+                                + I18n.t("nada. Debajo, en pequeñito, el apartado ")
+                                + I18n.t("legal completo enlazado a GitHub.")},
         };
         int[] bgs = {COL_BLUE_LIGHT, COL_PEACH, COL_LAV, COL_MINT, COL_PINK};
         int[] fgs = {COL_BLUE_TEXT, COL_PEACH_TEXT, COL_LAV_TEXT,
@@ -4662,48 +4715,48 @@ public class MainActivity extends Activity {
                     bgs[i % bgs.length], fgs[i % fgs.length]));
         }
 
-        content.addView(helpCard("⚠", "Pinterest y Google, sin sorpresas",
-                "Solo correo y contraseña: entrar con Google no funciona "
-                        + "dentro de la app (Google lo bloquea en WebViews). "
-                        + "Si tu cuenta se creó con Google, pon una contraseña "
-                        + "de Pinterest desde «¿Olvidaste tu contraseña?». "
-                        + "Tu contraseña no se guarda: solo las cookies de "
-                        + "sesión en tu móvil.\n\n"
-                        + "Pinterest puede cortar la carga si huele "
-                        + "automatización (403/429) o pedir verificación si tu "
-                        + "sesión está en otros dispositivos: espera un rato o "
-                        + "vuelve a iniciar sesión. Su API oficial no sirve "
-                        + "para cuentas personales, por eso Zticky usa tu "
-                        + "sesión. Usarla es tu decisión: sus términos prohíben "
-                        + "el scraping y, aunque el riesgo con uso ligero es "
-                        + "bajo, puede haber bloqueos temporales.",
+        content.addView(helpCard(I18n.t("⚠"), I18n.t("Pinterest y Google, sin sorpresas"),
+                I18n.t("Solo correo y contraseña: entrar con Google no funciona ")
+                        + I18n.t("dentro de la app (Google lo bloquea en WebViews). ")
+                        + I18n.t("Si tu cuenta se creó con Google, pon una contraseña ")
+                        + I18n.t("de Pinterest desde «¿Olvidaste tu contraseña?». ")
+                        + I18n.t("Tu contraseña no se guarda: solo las cookies de ")
+                        + I18n.t("sesión en tu móvil.\n\n")
+                        + I18n.t("Pinterest puede cortar la carga si huele ")
+                        + I18n.t("automatización (403/429) o pedir verificación si tu ")
+                        + I18n.t("sesión está en otros dispositivos: espera un rato o ")
+                        + I18n.t("vuelve a iniciar sesión. Su API oficial no sirve ")
+                        + I18n.t("para cuentas personales, por eso Zticky usa tu ")
+                        + I18n.t("sesión. Usarla es tu decisión: sus términos prohíben ")
+                        + I18n.t("el scraping y, aunque el riesgo con uso ligero es ")
+                        + I18n.t("bajo, puede haber bloqueos temporales."),
                 COL_PEACH, COL_PEACH_TEXT));
-        content.addView(helpCard("♡", "Legal: gratis y no comercial",
-                "No autorización de monetización: desde su primera "
-                        + "versión, Zticky no está autorizada para "
-                        + "monetizarse. No puede usarse con ánimo de lucro "
-                        + "—venta, anuncios, pagos, suscripciones ni "
-                        + "explotación comercial de la app o de versiones "
-                        + "derivadas— y cualquier intento de monetización "
-                        + "requiere la autorización previa y expresa de Z. "
-                        + "Sin esa autorización, no está permitido.\n\n"
-                        + "Es y siempre será gratis, sin anuncios ni pagos "
-                                + "dentro de la app. Si quieres, puedes hacer "
-                                + "una donación voluntaria a Z en Ko-fi "
-                                + "(globito ☕ Apoyar): no desbloquea nada y "
-                                + "no es venta ni monetización de la app por "
-                                + "terceros. "
-                        + "Desde la v1.5.3, licencia no comercial: úsala, "
-                        + "estúdiala, modifícala y compártela sin ánimo de "
-                        + "lucro, con atribución a Z y bajo la misma "
-                        + "licencia. Código en GitHub, apoyando el código "
-                        + "abierto y la IA para democratizar la programación. "
-                        + "Las imágenes son de sus autores, para uso "
-                        + "personal y no comercial. Sin garantías. — Z",
+        content.addView(helpCard(I18n.t("♡"), I18n.t("Legal: gratis y no comercial"),
+                I18n.t("No autorización de monetización: desde su primera ")
+                        + I18n.t("versión, Zticky no está autorizada para ")
+                        + I18n.t("monetizarse. No puede usarse con ánimo de lucro ")
+                        + I18n.t("—venta, anuncios, pagos, suscripciones ni ")
+                        + I18n.t("explotación comercial de la app o de versiones ")
+                        + I18n.t("derivadas— y cualquier intento de monetización ")
+                        + I18n.t("requiere la autorización previa y expresa de Z. ")
+                        + I18n.t("Sin esa autorización, no está permitido.\n\n")
+                        + I18n.t("Es y siempre será gratis, sin anuncios ni pagos ")
+                                + I18n.t("dentro de la app. Si quieres, puedes hacer ")
+                                + I18n.t("una donación voluntaria a Z en Ko-fi ")
+                                + I18n.t("(globito ☕ Apoyar): no desbloquea nada y ")
+                                + I18n.t("no es venta ni monetización de la app por ")
+                                + I18n.t("terceros. ")
+                        + I18n.t("Desde la v1.5.3, licencia no comercial: úsala, ")
+                        + I18n.t("estúdiala, modifícala y compártela sin ánimo de ")
+                        + I18n.t("lucro, con atribución a Z y bajo la misma ")
+                        + I18n.t("licencia. Código en GitHub, apoyando el código ")
+                        + I18n.t("abierto y la IA para democratizar la programación. ")
+                        + I18n.t("Las imágenes son de sus autores, para uso ")
+                        + I18n.t("personal y no comercial. Sin garantías. — Z"),
                 COL_MINT, COL_MINT_TEXT));
 
         Button close = new Button(this);
-        close.setText("Cerrar");
+        close.setText(I18n.t("Cerrar"));
         close.setAllCaps(false);
         close.setTextColor(COL_BLUE_TEXT);
         close.setTextSize(15);
@@ -4810,8 +4863,8 @@ public class MainActivity extends Activity {
         float offset = Math.max(0f, Math.min(dp(96), dy * 0.55f));
         grid.setTranslationY(offset);
         refreshIndicator.setText(dy >= dp(72)
-                ? "↓ Suelta para actualizar ↻"
-                : "↓ Tira para actualizar");
+                ? I18n.t("↓ Suelta para actualizar ↻")
+                : I18n.t("↓ Tira para actualizar"));
         refreshIndicator.setVisibility(View.VISIBLE);
     }
 
@@ -4829,8 +4882,8 @@ public class MainActivity extends Activity {
             return;
         }
         refreshing = true;
-        refreshIndicator.setText("↻ Actualizando desde "
-                + store.getBoard().displayName() + "…");
+        refreshIndicator.setText(I18n.t("↻ Actualizando desde ")
+                + store.getBoard().displayName() + I18n.t("…"));
         refreshIndicator.setVisibility(View.VISIBLE);
         final BoardRef board = store.getBoard();
         final int gen = boardGeneration;
@@ -4855,7 +4908,7 @@ public class MainActivity extends Activity {
                             if (info.pinCount > 0) store.setTotal(info.pinCount);
                         }
                         if (!boardId.isEmpty()) {
-                            PinterestClient.Page page = client.fetchPage(boardId, "");
+                            PinterestClient.Page page = client.fetchPage(boardId, I18n.t(""));
                             if (gen != boardGeneration) return;
                             added += PinStore.merge(pins, page.pins);
                             if (store.getBookmark().isEmpty() && !page.end) {
@@ -4881,24 +4934,24 @@ public class MainActivity extends Activity {
                             int code = ((PinterestClient.HttpError) failureF).code;
                             if (code == 401 || code == 403 || code == 429) {
                                 pendingAfterLogin = 4;
-                                offerLogin("Pinterest ha cortado el refresco "
-                                        + "(error HTTP " + code + "). Puede que "
-                                        + "la sesión haya caducado o que te pida "
-                                        + "verificación. Vuelve a entrar y "
-                                        + "refresco al momento; lo ya cargado "
-                                        + "no se pierde.");
+                                offerLogin(I18n.t("Pinterest ha cortado el refresco ")
+                                        + I18n.t("(error HTTP ") + code + I18n.t("). Puede que ")
+                                        + I18n.t("la sesión haya caducado o que te pida ")
+                                        + I18n.t("verificación. Vuelve a entrar y ")
+                                        + I18n.t("refresco al momento; lo ya cargado ")
+                                        + I18n.t("no se pierde."));
                             } else {
-                                toast("Pinterest ha cortado el refresco (error HTTP "
-                                        + code + "). Espera un rato e inténtalo "
-                                        + "de nuevo.");
+                                toast(I18n.t("Pinterest ha cortado el refresco (error HTTP ")
+                                        + code + I18n.t("). Espera un rato e inténtalo ")
+                                        + I18n.t("de nuevo."));
                             }
                         } else if (failureF != null && addedF == 0) {
-                            toast("No se ha podido refrescar desde "
-                                    + board.displayName() + ". Revisa tu conexión.");
+                            toast(I18n.t("No se ha podido refrescar desde ")
+                                    + board.displayName() + I18n.t(". Revisa tu conexión."));
                         } else if (addedF > 0) {
-                            toast(addedF + " pines nuevos en " + board.displayName());
+                            toast(addedF + I18n.t(" pines nuevos en ") + board.displayName());
                         } else {
-                            toast("Sin novedades en " + board.displayName());
+                            toast(I18n.t("Sin novedades en ") + board.displayName());
                         }
                         if (localFolderStore.hasFolders()) scanLocalFolders(false);
                     }
@@ -4917,7 +4970,7 @@ public class MainActivity extends Activity {
             // Entró sin tablero previo y aún no eligió: a elegir.
             showBoards(true);
         } else if (pending == 1 || pending == 2) {
-            store.setBookmark("");
+            store.setBookmark(I18n.t(""));
             store.setReachedEnd(false);
             loadMore(pending == 2);
         } else if (pending == 4) {
@@ -4945,7 +4998,7 @@ public class MainActivity extends Activity {
         layout.setPadding(dp(16), dp(20), dp(16), dp(16));
         if (justLoggedIn) {
             TextView ok = new TextView(this);
-            ok.setText("✓ Sesión iniciada");
+            ok.setText(I18n.t("✓ Sesión iniciada"));
             ok.setTextColor(COL_MINT_TEXT);
             ok.setTextSize(13);
             ok.setTypeface(Typeface.DEFAULT_BOLD);
@@ -4961,7 +5014,7 @@ public class MainActivity extends Activity {
         titleRow.setOrientation(LinearLayout.HORIZONTAL);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = new TextView(this);
-        title.setText(justLoggedIn ? "Elige tu tablero" : "Tus tableros");
+        title.setText(justLoggedIn ? I18n.t("Elige tu tablero") : I18n.t("Tus tableros"));
         title.setTextColor(COL_TEXT);
         title.setTextSize(21);
         title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -4969,17 +5022,17 @@ public class MainActivity extends Activity {
         titleRow.addView(title, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView closeX = new TextView(this);
-        closeX.setText("✕");
+        closeX.setText(I18n.t("✕"));
         closeX.setTextColor(COL_MUTED);
         closeX.setTextSize(22);
         closeX.setGravity(Gravity.CENTER);
         closeX.setPadding(dp(12), dp(6), dp(12), dp(6));
-        closeX.setContentDescription("Cerrar");
+        closeX.setContentDescription(I18n.t("Cerrar"));
         titleRow.addView(closeX);
         layout.addView(titleRow);
 
         final EditText search = new EditText(this);
-        search.setHint("⌕ Buscar tablero…");
+        search.setHint(I18n.t("⌕ Buscar tablero…"));
         search.setSingleLine(true);
         search.setTextColor(COL_TEXT);
         search.setHintTextColor(COL_MUTED);
@@ -5013,7 +5066,7 @@ public class MainActivity extends Activity {
                     loadingRow.setPadding(dp(6), dp(18), dp(6), dp(18));
                     loadingRow.addView(new ProgressBar(MainActivity.this));
                     TextView loadingText = new TextView(MainActivity.this);
-                    loadingText.setText("Cargando tus tableros…");
+                    loadingText.setText(I18n.t("Cargando tus tableros…"));
                     loadingText.setTextColor(COL_MUTED);
                     loadingText.setTextSize(14);
                     LinearLayout.LayoutParams ltp = new LinearLayout.LayoutParams(
@@ -5030,9 +5083,9 @@ public class MainActivity extends Activity {
                     TextView empty = new TextView(MainActivity.this);
                     empty.setText(loadError[0] != null ? loadError[0]
                             : allBoards.isEmpty()
-                            ? "Pinterest no ha devuelto ningún tablero. "
-                                    + "Pega el enlace del tuyo abajo."
-                            : "Ningún tablero coincide con esa búsqueda.");
+                            ? I18n.t("Pinterest no ha devuelto ningún tablero. ")
+                                    + I18n.t("Pega el enlace del tuyo abajo.")
+                            : I18n.t("Ningún tablero coincide con esa búsqueda."));
                     empty.setTextColor(COL_MUTED);
                     empty.setTextSize(14);
                     empty.setLineSpacing(dp(3), 1f);
@@ -5040,7 +5093,7 @@ public class MainActivity extends Activity {
                     list.addView(empty);
                     if (loadError[0] != null) {
                         Button retryBoards = new Button(MainActivity.this);
-                        retryBoards.setText("Reintentar");
+                        retryBoards.setText(I18n.t("Reintentar"));
                         retryBoards.setAllCaps(false);
                         retryBoards.setTextColor(COL_BLUE_TEXT);
                         retryBoards.setTypeface(Typeface.DEFAULT_BOLD);
@@ -5055,7 +5108,7 @@ public class MainActivity extends Activity {
                         list.addView(retryBoards);
                         if (loadDiag[0] != null) {
                             Button copyDiag = new Button(MainActivity.this);
-                            copyDiag.setText("Copiar diagnóstico");
+                            copyDiag.setText(I18n.t("Copiar diagnóstico"));
                             copyDiag.setAllCaps(false);
                             copyDiag.setTextColor(COL_MUTED);
                             copyDiag.setBackground(rounded(COL_SURFACE2, 99,
@@ -5101,9 +5154,9 @@ public class MainActivity extends Activity {
                     texts.addView(name);
                     TextView count = new TextView(MainActivity.this);
                     String countText = board.pinCount > 0
-                            ? board.pinCount + " pines"
-                            : board.username + "/" + board.slug;
-                    if (current) countText += " · en uso";
+                            ? board.pinCount + I18n.t(" pines")
+                            : board.username + I18n.t("/") + board.slug;
+                    if (current) countText += I18n.t(" · en uso");
                     count.setText(countText);
                     count.setTextColor(COL_MUTED);
                     count.setTextSize(12);
@@ -5114,7 +5167,7 @@ public class MainActivity extends Activity {
                     row.addView(texts, tlp);
                     if (current) {
                         TextView tick = new TextView(MainActivity.this);
-                        tick.setText("✓");
+                        tick.setText(I18n.t("✓"));
                         tick.setTextColor(COL_MINT_TEXT);
                         tick.setTextSize(18);
                         tick.setTypeface(Typeface.DEFAULT_BOLD);
@@ -5150,7 +5203,7 @@ public class MainActivity extends Activity {
         });
 
         Button paste = new Button(this);
-        paste.setText("Pegar enlace de un tablero");
+        paste.setText(I18n.t("Pegar enlace de un tablero"));
         paste.setTextColor(COL_TEXT);
         paste.setTextSize(14);
         paste.setAllCaps(false);
@@ -5159,8 +5212,8 @@ public class MainActivity extends Activity {
         paste.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 dialog.dismiss();
-                manualBoardDialog("Pega el enlace de un tablero, "
-                        + "o escribe usuario/tablero:");
+                manualBoardDialog(I18n.t("Pega el enlace de un tablero, ")
+                        + I18n.t("o escribe usuario/tablero:"));
             }
         });
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
@@ -5171,7 +5224,7 @@ public class MainActivity extends Activity {
         layout.addView(paste, blp);
 
         Button logout = new Button(this);
-        logout.setText("Cerrar sesión");
+        logout.setText(I18n.t("Cerrar sesión"));
         logout.setTextColor(COL_MUTED);
         logout.setTextSize(14);
         logout.setAllCaps(false);
@@ -5205,7 +5258,7 @@ public class MainActivity extends Activity {
             @Override public void run() {
                 try {
                     String fallback = store.hasBoard()
-                            ? store.getBoard().username : "";
+                            ? store.getBoard().username : I18n.t("");
                     final List<BoardRef> boards = client.fetchBoards(
                             store.getAccountUsername(), fallback);
                     main.post(new Runnable() {
@@ -5274,36 +5327,36 @@ public class MainActivity extends Activity {
             ClipboardManager cb = (ClipboardManager)
                     getSystemService(CLIPBOARD_SERVICE);
             cb.setPrimaryClip(android.content.ClipData.newPlainText(
-                    "diagnóstico Zticky", diag));
-            toast("Diagnóstico copiado");
+                    I18n.t("diagnóstico Zticky"), diag));
+            toast(I18n.t("Diagnóstico copiado"));
         } catch (Exception ignored) { }
     }
 
     /** Error al listar tableros, ya clasificado: reintentar, pegar o diagnóstico. */
     private void showBoardsError(final String kind, final String diag) {
         AlertDialog.Builder builder = new AlertDialog.Builder(this)
-                .setTitle("Tus tableros")
+                .setTitle(I18n.t("Tus tableros"))
                 .setMessage(BoardListLogic.userMessage(kind))
-                .setPositiveButton("Reintentar", new DialogInterface.OnClickListener() {
+                .setPositiveButton(I18n.t("Reintentar"), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) {
                         showBoards();
                     }
                 })
-                .setNeutralButton("Pegar enlace", new DialogInterface.OnClickListener() {
+                .setNeutralButton(I18n.t("Pegar enlace"), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) {
-                        manualBoardDialog("Pega el enlace de un tablero, "
-                                + "o escribe usuario/tablero:");
+                        manualBoardDialog(I18n.t("Pega el enlace de un tablero, ")
+                                + I18n.t("o escribe usuario/tablero:"));
                     }
                 });
         if (diag != null) {
-            builder.setNegativeButton("Copiar diagnóstico",
+            builder.setNegativeButton(I18n.t("Copiar diagnóstico"),
                     new DialogInterface.OnClickListener() {
                         @Override public void onClick(DialogInterface d, int w) {
                             copyDiagnostic(diag);
                         }
                     });
         } else {
-            builder.setNegativeButton("Cerrar", null);
+            builder.setNegativeButton(I18n.t("Cerrar"), null);
         }
         builder.show();
     }
@@ -5319,32 +5372,32 @@ public class MainActivity extends Activity {
         text.setTextSize(13);
         box.addView(text);
         final EditText input = new EditText(this);
-        input.setHint("https://www.pinterest.com/usuario/tablero/");
+        input.setHint(I18n.t("https://www.pinterest.com/usuario/tablero/"));
         input.setSingleLine(true);
         box.addView(input);
         new AlertDialog.Builder(this)
-                .setTitle("Pegar enlace de un tablero")
+                .setTitle(I18n.t("Pegar enlace de un tablero"))
                 .setView(box)
-                .setPositiveButton("Usar este tablero",
+                .setPositiveButton(I18n.t("Usar este tablero"),
                         new DialogInterface.OnClickListener() {
                             @Override public void onClick(DialogInterface d, int w) {
                                 BoardRef board = BoardRef.parsePasted(
                                         input.getText().toString());
                                 if (board == null) {
-                                    toast("No he entendido ese enlace. Prueba "
-                                            + "con la URL completa del tablero.");
+                                    toast(I18n.t("No he entendido ese enlace. Prueba ")
+                                            + I18n.t("con la URL completa del tablero."));
                                     return;
                                 }
                                 switchBoard(board);
                             }
                         })
-                .setNegativeButton("Cancelar", null)
+                .setNegativeButton(I18n.t("Cancelar"), null)
                 .show();
     }
 
     private void switchBoard(BoardRef board) {
         if (board.sameBoard(store.getBoard())) {
-            toast("Tablero: " + board.displayName());
+            toast(I18n.t("Tablero: ") + board.displayName());
             refreshBoard();
             return;
         }
@@ -5359,11 +5412,11 @@ public class MainActivity extends Activity {
         selected.clear();
         exitManualExportedMode();
         filter = FILTER_TODO;
-        nameStickers = board.slug + " de " + Config.PUBLISHER;
+        nameStickers = board.slug + I18n.t(" de ") + Config.PUBLISHER;
         if (!modeGif) nameInput.setText(nameStickers);
         updateAll();
         scheduleExportedReconstruction();
-        toast("Tablero: " + board.displayName());
+        toast(I18n.t("Tablero: ") + board.displayName());
         refreshBoard();
     }
 
@@ -5376,24 +5429,24 @@ public class MainActivity extends Activity {
         try {
             startActivityForResult(intent, REQ_FOLDER);
         } catch (ActivityNotFoundException e) {
-            toast("Este dispositivo no tiene selector de carpetas.");
+            toast(I18n.t("Este dispositivo no tiene selector de carpetas."));
         }
     }
 
     private void confirmRemoveFolder(final String treeUri) {
         new AlertDialog.Builder(this)
-                .setTitle("Quitar carpeta")
-                .setMessage("«" + localFolderStore.folderName(treeUri)
-                        + "» dejará de aparecer en la rejilla. Los GIF ya "
-                        + "importados y las carpetas de WhatsApp no se tocan.")
-                .setPositiveButton("Quitar", new DialogInterface.OnClickListener() {
+                .setTitle(I18n.t("Quitar carpeta"))
+                .setMessage(I18n.t("«") + localFolderStore.folderName(treeUri)
+                        + I18n.t("» dejará de aparecer en la rejilla. Los GIF ya ")
+                        + I18n.t("importados y las carpetas de WhatsApp no se tocan."))
+                .setPositiveButton(I18n.t("Quitar"), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) {
                         localFolderStore.removeFolder(treeUri);
                         refreshDrawer();
                         scanLocalFolders(false);
                     }
                 })
-                .setNegativeButton("Cancelar", null)
+                .setNegativeButton(I18n.t("Cancelar"), null)
                 .show();
     }
 
@@ -5438,7 +5491,7 @@ public class MainActivity extends Activity {
                         java.util.Iterator<String> it = selected.iterator();
                         while (it.hasNext()) {
                             String key = it.next();
-                            if (key.startsWith("local:") && !alive.contains(key)) {
+                            if (key.startsWith(I18n.t("local:")) && !alive.contains(key)) {
                                 it.remove();
                             }
                         }
@@ -5447,9 +5500,9 @@ public class MainActivity extends Activity {
                         updateAll();
                         scheduleExportedReconstruction();
                         if (announce) {
-                            String msg = localPins.size() + " imágenes locales";
-                            if (importedF > 0) msg += " · " + importedF + " GIF importados";
-                            if (failedF > 0) msg += " · " + failedF + " sin convertir";
+                            String msg = localPins.size() + I18n.t(" imágenes locales");
+                            if (importedF > 0) msg += I18n.t(" · ") + importedF + I18n.t(" GIF importados");
+                            if (failedF > 0) msg += I18n.t(" · ") + failedF + I18n.t(" sin convertir");
                             toast(msg);
                         }
                     }
@@ -5460,7 +5513,7 @@ public class MainActivity extends Activity {
 
     private byte[] readUriBytes(String uriString) throws Exception {
         InputStream in = getContentResolver().openInputStream(Uri.parse(uriString));
-        if (in == null) throw new java.io.IOException("sin acceso al archivo");
+        if (in == null) throw new java.io.IOException(I18n.t("sin acceso al archivo"));
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] buf = new byte[32768];
         int n;
@@ -5468,7 +5521,7 @@ public class MainActivity extends Activity {
             out.write(buf, 0, n);
             if (out.size() > 40 * 1024 * 1024) {
                 in.close();
-                throw new java.io.IOException("archivo demasiado grande");
+                throw new java.io.IOException(I18n.t("archivo demasiado grande"));
             }
         }
         in.close();
@@ -5480,11 +5533,11 @@ public class MainActivity extends Activity {
     private void createPack() {
         final String name = nameInput.getText().toString().trim();
         if (name.isEmpty()) {
-            toast("Ponle un nombre a la carpeta");
+            toast(I18n.t("Ponle un nombre a la carpeta"));
             return;
         }
         if (currentSelectedCount() < 3 || currentSelectedCount() > 30) {
-            toast(modeGif ? "Elige entre 3 y 30 GIF" : "Elige entre 3 y 30 stickers");
+            toast(modeGif ? I18n.t("Elige entre 3 y 30 GIF") : I18n.t("Elige entre 3 y 30 stickers"));
             return;
         }
         if (modeGif) {
@@ -5500,7 +5553,7 @@ public class MainActivity extends Activity {
             }
         }
         createBtn.setEnabled(false);
-        createBtn.setText("Creando carpeta…");
+        createBtn.setText(I18n.t("Creando carpeta…"));
         work.execute(new Runnable() {
             @Override public void run() {
                 final List<Bitmap> bitmaps = new ArrayList<>();
@@ -5513,9 +5566,9 @@ public class MainActivity extends Activity {
                         continue;
                     }
                     String[] urls = {
-                            PinterestClient.resizePinimg(p.fullUrl, "originals"),
+                            PinterestClient.resizePinimg(p.fullUrl, I18n.t("originals")),
                             p.fullUrl,
-                            PinterestClient.resizePinimg(p.fullUrl, "736x"),
+                            PinterestClient.resizePinimg(p.fullUrl, I18n.t("736x")),
                             p.thumbUrl,
                     };
                     for (String u : urls) {
@@ -5541,16 +5594,16 @@ public class MainActivity extends Activity {
                 main.post(new Runnable() {
                     @Override public void run() {
                         createBtn.setEnabled(true);
-                        createBtn.setText("Crear y añadir a WhatsApp");
+                        createBtn.setText(I18n.t("Crear y añadir a WhatsApp"));
                         if (bitmaps.size() < 3) {
-                            showError("No se han podido descargar suficientes imágenes. Revisa tu conexión e inténtalo otra vez.",
+                            showError(I18n.t("No se han podido descargar suficientes imágenes. Revisa tu conexión e inténtalo otra vez."),
                                     new Runnable() {
                                         @Override public void run() { createPack(); }
                                     });
                             return;
                         }
                         if (pack == null || failureF != null) {
-                            showError("No se ha podido crear la carpeta en el móvil.",
+                            showError(I18n.t("No se ha podido crear la carpeta en el móvil."),
                                     new Runnable() {
                                         @Override public void run() { createPack(); }
                                     });
@@ -5578,7 +5631,7 @@ public class MainActivity extends Activity {
             }
         }
         createBtn.setEnabled(false);
-        createBtn.setText("Creando carpeta…");
+        createBtn.setText(I18n.t("Creando carpeta…"));
         work.execute(new Runnable() {
             @Override public void run() {
                 try {
@@ -5594,7 +5647,7 @@ public class MainActivity extends Activity {
                     main.post(new Runnable() {
                         @Override public void run() {
                             createBtn.setEnabled(true);
-                            createBtn.setText("Crear y añadir a WhatsApp");
+                            createBtn.setText(I18n.t("Crear y añadir a WhatsApp"));
                             closeSheet();
                             selectedGifs.clear();
                             pendingExportedGifs = chosen;
@@ -5607,8 +5660,8 @@ public class MainActivity extends Activity {
                     main.post(new Runnable() {
                         @Override public void run() {
                             createBtn.setEnabled(true);
-                            createBtn.setText("Crear y añadir a WhatsApp");
-                            showError("No se ha podido crear la carpeta animada en el móvil.",
+                            createBtn.setText(I18n.t("Crear y añadir a WhatsApp"));
+                            showError(I18n.t("No se ha podido crear la carpeta animada en el móvil."),
                                     new Runnable() {
                                         @Override public void run() { createPack(); }
                                     });
@@ -5622,7 +5675,7 @@ public class MainActivity extends Activity {
     /** Lanza WhatsApp; true si aceptó abrir la carpeta. */
     private boolean addToWhatsApp(PackStore.Pack pack) {
         String pkg = null;
-        for (String candidate : new String[]{"com.whatsapp", "com.whatsapp.w4b"}) {
+        for (String candidate : new String[]{I18n.t("com.whatsapp"), I18n.t("com.whatsapp.w4b")}) {
             try {
                 getPackageManager().getPackageInfo(candidate, 0);
                 pkg = candidate;
@@ -5630,19 +5683,19 @@ public class MainActivity extends Activity {
             } catch (PackageManager.NameNotFoundException ignored) { }
         }
         if (pkg == null) {
-            toast("WhatsApp no está instalado. La carpeta «" + pack.name + "» queda guardada en la app.");
+            toast(I18n.t("WhatsApp no está instalado. La carpeta «") + pack.name + I18n.t("» queda guardada en la app."));
             return false;
         }
-        Intent intent = new Intent("com.whatsapp.intent.action.ENABLE_STICKER_PACK");
+        Intent intent = new Intent(I18n.t("com.whatsapp.intent.action.ENABLE_STICKER_PACK"));
         intent.setPackage(pkg);
-        intent.putExtra("sticker_pack_id", pack.id);
-        intent.putExtra("sticker_pack_authority", StickerContentProvider.AUTHORITY);
-        intent.putExtra("sticker_pack_name", pack.name);
+        intent.putExtra(I18n.t("sticker_pack_id"), pack.id);
+        intent.putExtra(I18n.t("sticker_pack_authority"), StickerContentProvider.AUTHORITY);
+        intent.putExtra(I18n.t("sticker_pack_name"), pack.name);
         try {
             startActivityForResult(intent, REQ_WHATSAPP);
             return true;
         } catch (ActivityNotFoundException e) {
-            toast("WhatsApp no ha aceptado abrir la carpeta «" + pack.name + "». Queda guardada en la app.");
+            toast(I18n.t("WhatsApp no ha aceptado abrir la carpeta «") + pack.name + I18n.t("». Queda guardada en la app."));
             return false;
         }
     }
@@ -5653,7 +5706,7 @@ public class MainActivity extends Activity {
         if (requestCode == REQ_FOLDER) {
             if (resultCode == RESULT_OK && data != null && data.getData() != null) {
                 localFolderStore.addFolder(data.getData());
-                toast("Carpeta añadida, escaneando…");
+                toast(I18n.t("Carpeta añadida, escaneando…"));
                 scanLocalFolders(true);
             }
             return;
@@ -5671,15 +5724,15 @@ public class MainActivity extends Activity {
             // En feed normal desaparecen; en solo exportadas se quedan en gris.
             pruneHiddenSelections();
             updateAll();
-            toast("Carpeta añadida a WhatsApp");
+            toast(I18n.t("Carpeta añadida a WhatsApp"));
         } else {
             pendingExportedPins = null;
             pendingExportedGifs = null;
-            String error = data != null ? data.getStringExtra("validation_error") : null;
+            String error = data != null ? data.getStringExtra(I18n.t("validation_error")) : null;
             if (error != null && !error.isEmpty()) {
-                toast("WhatsApp ha rechazado la carpeta: " + error);
+                toast(I18n.t("WhatsApp ha rechazado la carpeta: ") + error);
             } else {
-                toast("La carpeta no se ha añadido a WhatsApp");
+                toast(I18n.t("La carpeta no se ha añadido a WhatsApp"));
             }
         }
     }
@@ -5717,7 +5770,7 @@ public class MainActivity extends Activity {
                     } else if (selected.contains(pin.key())) {
                         selected.remove(pin.key());
                     } else if (selected.size() >= 30) {
-                        toast("Máximo 30 stickers por carpeta");
+                        toast(I18n.t("Máximo 30 stickers por carpeta"));
                         return;
                     } else {
                         selected.add(pin.key());
@@ -5760,7 +5813,7 @@ public class MainActivity extends Activity {
                     if (selectedGifs.contains(item.id)) {
                         selectedGifs.remove(item.id);
                     } else if (selectedGifs.size() >= 30) {
-                        toast("Máximo 30 GIF por carpeta");
+                        toast(I18n.t("Máximo 30 GIF por carpeta"));
                         return;
                     } else {
                         selectedGifs.add(item.id);
@@ -5772,10 +5825,10 @@ public class MainActivity extends Activity {
             cell.setOnLongClickListener(new View.OnLongClickListener() {
                 @Override public boolean onLongClick(View v) {
                     new AlertDialog.Builder(MainActivity.this)
-                            .setTitle("Borrar GIF")
-                            .setMessage("¿Borrar este GIF de la biblioteca? "
-                                    + "Las carpetas ya creadas en WhatsApp no se tocan.")
-                            .setPositiveButton("Borrar", new DialogInterface.OnClickListener() {
+                            .setTitle(I18n.t("Borrar GIF"))
+                            .setMessage(I18n.t("¿Borrar este GIF de la biblioteca? ")
+                                    + I18n.t("Las carpetas ya creadas en WhatsApp no se tocan."))
+                            .setPositiveButton(I18n.t("Borrar"), new DialogInterface.OnClickListener() {
                                 @Override public void onClick(DialogInterface d, int w) {
                                     gifDrawableCache.remove(item.id);
                                     selectedGifs.remove(item.id);
@@ -5795,7 +5848,7 @@ public class MainActivity extends Activity {
                                     });
                                 }
                             })
-                            .setNegativeButton("Cancelar", null)
+                            .setNegativeButton(I18n.t("Cancelar"), null)
                             .show();
                     return true;
                 }
@@ -5842,7 +5895,7 @@ public class MainActivity extends Activity {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
             tick = new TextView(ctx);
-            tick.setText("✓");
+            tick.setText(I18n.t("✓"));
             tick.setTextColor(Color.WHITE);
             tick.setTextSize(13);
             tick.setTypeface(Typeface.DEFAULT_BOLD);
@@ -5868,7 +5921,7 @@ public class MainActivity extends Activity {
             addView(date, dlp);
 
             play = new TextView(ctx);
-            play.setText("▶ GIF");
+            play.setText(I18n.t("▶ GIF"));
             play.setTextColor(COL_CARD_TEXT);
             play.setTextSize(10);
             play.setTypeface(Typeface.DEFAULT_BOLD);
@@ -5883,7 +5936,7 @@ public class MainActivity extends Activity {
             addView(play, plp2);
 
             exportedBadge = new TextView(ctx);
-            exportedBadge.setText("Exportado");
+            exportedBadge.setText(I18n.t("Exportado"));
             exportedBadge.setTextColor(0xFF59636E);
             exportedBadge.setTextSize(10);
             exportedBadge.setTypeface(Typeface.DEFAULT_BOLD);
@@ -5921,11 +5974,11 @@ public class MainActivity extends Activity {
             stopAnimation();
             setOnLongClickListener(null);
             if (pin.isLocal()) {
-                play.setText("local");
+                play.setText(I18n.t("local"));
                 play.setVisibility(View.VISIBLE);
                 imageLoader.loadUri(MainActivity.this, pin.localUri, image);
             } else {
-                play.setText("▶ GIF");
+                play.setText(I18n.t("▶ GIF"));
                 play.setVisibility(View.GONE);
                 imageLoader.load(pin.thumbUrl, image);
             }
@@ -5940,7 +5993,7 @@ public class MainActivity extends Activity {
         void bindGif(GifIndex.Item item, boolean isSel) {
             stopAnimation();
             image.setTag(null); // que una miniatura de pin tardía no pise el GIF
-            play.setText("▶ GIF");
+            play.setText(I18n.t("▶ GIF"));
             play.setVisibility(View.VISIBLE);
             border.setBackground(isSel ? borderOn : borderOff);
             tick.setVisibility(isSel ? View.VISIBLE : View.INVISIBLE);
@@ -5957,7 +6010,7 @@ public class MainActivity extends Activity {
             }
             // Póster al momento y animado decodificado en segundo plano:
             // nada de ImageDecoder en el hilo principal al hacer scroll.
-            final String tag = "gif:" + item.id;
+            final String tag = I18n.t("gif:") + item.id;
             image.setTag(tag);
             work.execute(new Runnable() {
                 @Override public void run() {
@@ -6131,7 +6184,7 @@ public class MainActivity extends Activity {
             paint.setTextSize(dp(13));
             paint.setTypeface(Typeface.DEFAULT_BOLD);
             Paint.FontMetrics fm = paint.getFontMetrics();
-            canvas.drawText("↗", bx, by - (fm.ascent + fm.descent) / 2f, paint);
+            canvas.drawText(I18n.t("↗"), bx, by - (fm.ascent + fm.descent) / 2f, paint);
         }
     }
 

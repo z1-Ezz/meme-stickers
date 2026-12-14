@@ -26,8 +26,8 @@ public class PackStore {
     public static final String TRAY_FILE = "tray.png";
 
     public static class Pack {
-        public String id = "";
-        public String name = "";
+        public String id = I18n.t("");
+        public String name = I18n.t("");
         /** WhatsApp separa paquetes animados y estáticos: nunca se mezclan. */
         public boolean animated = false;
         public List<String> files = new ArrayList<>();
@@ -37,7 +37,7 @@ public class PackStore {
     private final File root;
 
     public PackStore(Context ctx) {
-        root = new File(ctx.getFilesDir(), "packs");
+        root = new File(ctx.getFilesDir(), I18n.t("packs"));
         //noinspection ResultOfMethodCallIgnored
         root.mkdirs();
     }
@@ -45,12 +45,12 @@ public class PackStore {
     public File packDir(String id) { return new File(root, sanitizeId(id)); }
 
     public static String sanitizeId(String id) {
-        return id == null ? "" : id.replaceAll("[^A-Za-z0-9_]", "_");
+        return id == null ? I18n.t("") : id.replaceAll(I18n.t("[^A-Za-z0-9_]"), I18n.t("_"));
     }
 
     /** Crea el paquete a partir de los bitmaps ya descargados. */
     public Pack createPack(String name, List<Bitmap> bitmaps) throws Exception {
-        String id = "pack_" + Long.toString(System.currentTimeMillis(), 36);
+        String id = I18n.t("pack_") + Long.toString(System.currentTimeMillis(), 36);
         File dir = packDir(id);
         //noinspection ResultOfMethodCallIgnored
         dir.mkdirs();
@@ -58,21 +58,21 @@ public class PackStore {
         pack.id = id;
         pack.name = name;
         for (int i = 0; i < bitmaps.size(); i++) {
-            String fileName = String.format(Locale.US, "%02d.webp", i + 1);
+            String fileName = String.format(Locale.US, I18n.t("%02d.webp"), i + 1);
             byte[] webp = makeStickerWebp(bitmaps.get(i));
             write(new File(dir, fileName), webp);
             pack.files.add(fileName);
-            pack.emojis.add("😂");
+            pack.emojis.add(I18n.t("😂"));
         }
         write(new File(dir, TRAY_FILE), makeTrayPng(bitmaps.get(0)));
         JSONObject meta = new JSONObject();
-        meta.put("id", pack.id);
-        meta.put("name", pack.name);
-        meta.put("publisher", Config.PUBLISHER);
-        meta.put("animated", pack.animated);
-        meta.put("files", new JSONArray(pack.files));
-        meta.put("emojis", new JSONArray(pack.emojis));
-        write(new File(dir, "meta.json"), meta.toString().getBytes(StandardCharsets.UTF_8));
+        meta.put(I18n.t("id"), pack.id);
+        meta.put(I18n.t("name"), pack.name);
+        meta.put(I18n.t("publisher"), Config.PUBLISHER);
+        meta.put(I18n.t("animated"), pack.animated);
+        meta.put(I18n.t("files"), new JSONArray(pack.files));
+        meta.put(I18n.t("emojis"), new JSONArray(pack.emojis));
+        write(new File(dir, I18n.t("meta.json")), meta.toString().getBytes(StandardCharsets.UTF_8));
         return pack;
     }
 
@@ -82,7 +82,7 @@ public class PackStore {
      */
     public Pack createAnimatedPack(String name, List<File> animatedWebps,
                                    Bitmap traySource) throws Exception {
-        String id = "pack_" + Long.toString(System.currentTimeMillis(), 36);
+        String id = I18n.t("pack_") + Long.toString(System.currentTimeMillis(), 36);
         File dir = packDir(id);
         //noinspection ResultOfMethodCallIgnored
         dir.mkdirs();
@@ -91,20 +91,20 @@ public class PackStore {
         pack.name = name;
         pack.animated = true;
         for (int i = 0; i < animatedWebps.size(); i++) {
-            String fileName = String.format(Locale.US, "%02d.webp", i + 1);
+            String fileName = String.format(Locale.US, I18n.t("%02d.webp"), i + 1);
             copyFile(animatedWebps.get(i), new File(dir, fileName));
             pack.files.add(fileName);
-            pack.emojis.add("😂");
+            pack.emojis.add(I18n.t("😂"));
         }
         write(new File(dir, TRAY_FILE), makeTrayPng(traySource));
         JSONObject meta = new JSONObject();
-        meta.put("id", pack.id);
-        meta.put("name", pack.name);
-        meta.put("publisher", Config.PUBLISHER);
-        meta.put("animated", true);
-        meta.put("files", new JSONArray(pack.files));
-        meta.put("emojis", new JSONArray(pack.emojis));
-        write(new File(dir, "meta.json"), meta.toString().getBytes(StandardCharsets.UTF_8));
+        meta.put(I18n.t("id"), pack.id);
+        meta.put(I18n.t("name"), pack.name);
+        meta.put(I18n.t("publisher"), Config.PUBLISHER);
+        meta.put(I18n.t("animated"), true);
+        meta.put(I18n.t("files"), new JSONArray(pack.files));
+        meta.put(I18n.t("emojis"), new JSONArray(pack.emojis));
+        write(new File(dir, I18n.t("meta.json")), meta.toString().getBytes(StandardCharsets.UTF_8));
         return pack;
     }
 
@@ -132,7 +132,7 @@ public class PackStore {
 
     public Pack readPack(String id) {
         try {
-            File meta = new File(packDir(id), "meta.json");
+            File meta = new File(packDir(id), I18n.t("meta.json"));
             if (!meta.exists()) return null;
             byte[] buf = new byte[(int) meta.length()];
             FileInputStream in = new FileInputStream(meta);
@@ -141,11 +141,11 @@ public class PackStore {
             in.close();
             JSONObject o = new JSONObject(new String(buf, StandardCharsets.UTF_8));
             Pack p = new Pack();
-            p.id = o.optString("id", id);
-            p.name = o.optString("name", "");
-            p.animated = o.optBoolean("animated", false);
-            JSONArray files = o.optJSONArray("files");
-            JSONArray emojis = o.optJSONArray("emojis");
+            p.id = o.optString(I18n.t("id"), id);
+            p.name = o.optString(I18n.t("name"), I18n.t(""));
+            p.animated = o.optBoolean(I18n.t("animated"), false);
+            JSONArray files = o.optJSONArray(I18n.t("files"));
+            JSONArray emojis = o.optJSONArray(I18n.t("emojis"));
             if (files != null) for (int i = 0; i < files.length(); i++) p.files.add(files.optString(i));
             if (emojis != null) for (int i = 0; i < emojis.length(); i++) p.emojis.add(emojis.optString(i));
             return p.files.isEmpty() ? null : p;

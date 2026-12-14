@@ -29,14 +29,14 @@ public final class PinIdentity {
         if (pin == null) return new ArrayList<>(keys);
         if (pin.isLocal()) {
             String uri = normalizeUri(pin.localUri);
-            if (!uri.isEmpty()) keys.add("local:" + uri);
+            if (!uri.isEmpty()) keys.add(I18n.t("local:") + uri);
         }
         String id = realPinId(pin.id);
-        if (!id.isEmpty()) keys.add("pin:" + id);
+        if (!id.isEmpty()) keys.add(I18n.t("pin:") + id);
         String full = normalizeImageUrl(pin.fullUrl);
-        if (!full.isEmpty()) keys.add("img:" + full);
+        if (!full.isEmpty()) keys.add(I18n.t("img:") + full);
         String thumb = normalizeImageUrl(pin.thumbUrl);
-        if (!thumb.isEmpty()) keys.add("img:" + thumb);
+        if (!thumb.isEmpty()) keys.add(I18n.t("img:") + thumb);
         return new ArrayList<>(keys);
     }
 
@@ -47,18 +47,18 @@ public final class PinIdentity {
      * queda huérfana. Locales por URI; sin imagen, por id.
      */
     public static String primaryKey(Pin pin) {
-        if (pin == null) return "";
+        if (pin == null) return I18n.t("");
         if (pin.isLocal()) {
             String uri = normalizeUri(pin.localUri);
-            if (!uri.isEmpty()) return "local:" + uri;
+            if (!uri.isEmpty()) return I18n.t("local:") + uri;
         }
         String img = normalizeImageUrl(
                 pin.fullUrl != null && !pin.fullUrl.isEmpty()
                         ? pin.fullUrl : pin.thumbUrl);
-        if (!img.isEmpty()) return "img:" + img;
+        if (!img.isEmpty()) return I18n.t("img:") + img;
         String id = realPinId(pin.id);
-        if (!id.isEmpty()) return "pin:" + id;
-        return pin.id == null ? "" : pin.id.trim();
+        if (!id.isEmpty()) return I18n.t("pin:") + id;
+        return pin.id == null ? I18n.t("") : pin.id.trim();
     }
 
     /**
@@ -68,22 +68,22 @@ public final class PinIdentity {
      * clave img: fusiona igualmente.
      */
     public static String realPinId(String id) {
-        if (id == null) return "";
+        if (id == null) return I18n.t("");
         String t = id.trim();
-        return t.matches("\\d+") ? t : "";
+        return t.matches(I18n.t("\\d+")) ? t : I18n.t("");
     }
 
     /** URL de imagen normalizada: sin query/fragmento, host minúscula,
      *  y en pinimg sin segmento de tamaño (236x/474x/736x/originals). */
     public static String normalizeImageUrl(String url) {
         String u = normalizeUri(url);
-        int schemeEnd = u.indexOf("://");
+        int schemeEnd = u.indexOf(I18n.t("://"));
         if (schemeEnd < 0) return u;
         int pathStart = u.indexOf('/', schemeEnd + 3);
         if (pathStart < 0) return u;
         String host = u.substring(schemeEnd + 3, pathStart);
         String path = u.substring(pathStart);
-        if (host.endsWith("pinimg.com")) {
+        if (host.endsWith(I18n.t("pinimg.com"))) {
             int second = path.indexOf('/', 1);
             if (second > 1 && isSizeSegment(path.substring(1, second))) {
                 path = path.substring(second);
@@ -93,7 +93,7 @@ public final class PinIdentity {
     }
 
     private static boolean isSizeSegment(String size) {
-        if ("originals".equals(size)) return true;
+        if (I18n.t("originals").equals(size)) return true;
         int x = size.indexOf('x');
         if (x <= 0) return false;
         for (int i = 0; i < size.length(); i++) {
@@ -108,16 +108,16 @@ public final class PinIdentity {
      *  esquema/host en minúsculas, sin barra final. Las URI SAF
      *  (content://) conservan su ruta, que es su identidad. */
     public static String normalizeUri(String uri) {
-        if (uri == null) return "";
+        if (uri == null) return I18n.t("");
         String u = uri.trim();
-        if (u.isEmpty()) return "";
+        if (u.isEmpty()) return I18n.t("");
         int hash = u.indexOf('#');
         if (hash >= 0) u = u.substring(0, hash);
         String lower = u.toLowerCase(Locale.US);
-        if (lower.startsWith("http://") || lower.startsWith("https://")) {
+        if (lower.startsWith(I18n.t("http://")) || lower.startsWith(I18n.t("https://"))) {
             int q = u.indexOf('?');
             if (q >= 0) u = u.substring(0, q);
-            int schemeEnd = u.indexOf("://");
+            int schemeEnd = u.indexOf(I18n.t("://"));
             int pathStart = u.indexOf('/', schemeEnd + 3);
             if (pathStart < 0) {
                 u = u.toLowerCase(Locale.US);
@@ -126,9 +126,9 @@ public final class PinIdentity {
                         + u.substring(pathStart);
             }
             // http y https de la misma imagen son el mismo sticker.
-            if (u.startsWith("http://")) u = "https://" + u.substring(7);
+            if (u.startsWith(I18n.t("http://"))) u = I18n.t("https://") + u.substring(7);
         }
-        while (u.length() > 1 && u.endsWith("/")) {
+        while (u.length() > 1 && u.endsWith(I18n.t("/"))) {
             u = u.substring(0, u.length() - 1);
         }
         return u;
