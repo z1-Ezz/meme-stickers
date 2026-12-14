@@ -233,7 +233,7 @@ public class MainActivity extends Activity {
         updateAll();
     }
 
-    private static final int VERSION_CODE = 18;
+    private static final int VERSION_CODE = 19;
     private static final String REPORT_URL =
             "https://github.com/z1-Ezz/meme-stickers/issues/new";
 
@@ -1614,24 +1614,18 @@ public class MainActivity extends Activity {
         layout.addView(dialogTitle("Novedades"));
         layout.addView(dialogBody("Esto ha cambiado en esta versión:"));
         String[] items = {
-            "Barra lateral simple: solo accesos rápidos (tablero, "
-                    + "Pinterest, carpeta local, refrescar feed y "
-                    + "muestra) y abajo los globitos de Ayuda, "
-                    + "Compartir y Reportar, con el apartado legal "
-                    + "en pequeñito enlazado a GitHub.",
-            "Nueva rueda ⚙ de Ajustes arriba en la barra: fondo "
-                    + "blanco, negro o el del sistema de Android "
-                    + "(los tonos siguen siendo pastel), stickers "
-                    + "por pantalla (2, 3 o 4 columnas), modificar "
-                    + "logo, actualizar desde GitHub y la caché.",
-            "«Ejemplo» ahora se llama «Muestra».",
-            "Actualización desde GitHub como antes: aviso si hay "
-                    + "versión nueva y «↻ Actualizar» en Ajustes "
-                    + "para comprobarlo al momento. Nada se "
-                    + "instala solo.",
+            "Nuevo globito ☕ Apoyar abajo en la barra: donación "
+                    + "voluntaria a Z en Ko-fi. La app sigue gratis "
+                    + "y sin ánimo de lucro; donar no desbloquea "
+                    + "nada, es solo un café de agradecimiento.",
+            "Barra lateral simple como antes, con Ayuda, "
+                    + "Compartir, Reportar y Apoyar, y el apartado "
+                    + "legal en pequeñito enlazado a GitHub.",
             "Apartado legal: Zticky no puede monetizarse ni "
                     + "usarse con ánimo de lucro sin autorización "
-                    + "de Z; licencia no comercial."
+                    + "de Z; licencia no comercial. Las donaciones "
+                    + "voluntarias a Z no son venta ni monetización "
+                    + "de la app por terceros."
         };
         for (String item : items) {
             TextView t = new TextView(this);
@@ -2933,7 +2927,7 @@ public class MainActivity extends Activity {
         return row;
     }
 
-    /** Globito pequeñito seleccionable de abajo (Ayuda/Compartir/Reportar). */
+    /** Globito pequeñito seleccionable de abajo (Ayuda/Compartir/Reportar/Apoyar). */
     private View drawerGlob(String icon, String label, int bg, int fg,
                             View.OnClickListener listener) {
         LinearLayout glob = new LinearLayout(this);
@@ -2963,7 +2957,7 @@ public class MainActivity extends Activity {
     /**
      * Barra lateral simple (v1.6.0, mockup aprobado): arriba Zticky y
      * la rueda ⚙ de Ajustes (con puntito si hay actualización), solo
-     * accesos rápidos, globitos Ayuda/Compartir/Reportar abajo y el
+     * accesos rápidos, globitos Ayuda/Compartir/Reportar/Apoyar abajo y el
      * legal en cursiva pequeñita enlazado a GitHub. Sin caché ni
      * actualizar en la barra: viven en Ajustes, sin duplicados.
      */
@@ -3116,6 +3110,14 @@ public class MainActivity extends Activity {
                     @Override public void onClick(View v) {
                         closeDrawer();
                         openReport();
+                    }
+                }), new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        globs.addView(drawerGlob("☕", "Apoyar", COL_PINK, COL_PINK_TEXT,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        closeDrawer();
+                        openUrl(Config.KOFI_URL);
                     }
                 }), new LinearLayout.LayoutParams(
                         0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -4385,12 +4387,14 @@ public class MainActivity extends Activity {
                                 + "nueva (puntito en la rueda); descargas e "
                                 + "instalas encima sin perder datos, nada se "
                                 + "instala solo y no pasa por Google Play."},
-                {"12", "↗  Compartir, opinar y legal",
+                {"12", "↗  Compartir, apoyar y legal",
                         "Abajo en ⋯, los globitos: Ayuda, Compartir Zticky "
                                 + "por WhatsApp u otras redes con el enlace de "
-                                + "descarga, y Reportar un problema en GitHub. "
-                                + "Debajo, en pequeñito, el apartado legal "
-                                + "completo enlazado a GitHub."},
+                                + "descarga, Reportar un problema en GitHub y "
+                                + "☕ Apoyar: donación voluntaria a Z en Ko-fi. "
+                                + "La app es gratis y donar no desbloquea "
+                                + "nada. Debajo, en pequeñito, el apartado "
+                                + "legal completo enlazado a GitHub."},
         };
         int[] bgs = {COL_BLUE_LIGHT, COL_PEACH, COL_LAV, COL_MINT, COL_PINK};
         int[] fgs = {COL_BLUE_TEXT, COL_PEACH_TEXT, COL_LAV_TEXT,
@@ -4425,7 +4429,12 @@ public class MainActivity extends Activity {
                         + "derivadas— y cualquier intento de monetización "
                         + "requiere la autorización previa y expresa de Z. "
                         + "Sin esa autorización, no está permitido.\n\n"
-                        + "Es y siempre será gratis, sin anuncios ni pagos. "
+                        + "Es y siempre será gratis, sin anuncios ni pagos "
+                                + "dentro de la app. Si quieres, puedes hacer "
+                                + "una donación voluntaria a Z en Ko-fi "
+                                + "(globito ☕ Apoyar): no desbloquea nada y "
+                                + "no es venta ni monetización de la app por "
+                                + "terceros. "
                         + "Desde la v1.5.3, licencia no comercial: úsala, "
                         + "estúdiala, modifícala y compártela sin ánimo de "
                         + "lucro, con atribución a Z y bajo la misma "

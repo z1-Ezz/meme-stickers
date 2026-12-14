@@ -53,11 +53,14 @@ public final class Config {
     /** Documento legal completo (licencia no comercial) en GitHub. */
     public static final String LEGAL_URL = GITHUB_URL + "/blob/main/LICENSE";
 
+    /** Donación voluntaria a Z en Ko-fi (no desbloquea nada). */
+    public static final String KOFI_URL = "https://ko-fi.com/zz0ne";
+
     /** Descargas públicas de la app en GitHub Releases. */
     public static final String GITHUB_RELEASES_URL = GITHUB_URL + "/releases";
 
     /** Versión instalada (debe coincidir con versionName del manifest). */
-    public static final String VERSION_NAME = "1.6.0";
+    public static final String VERSION_NAME = "1.6.1";
 
     /**
      * Última release pública en GitHub (API sin cuenta). La app la

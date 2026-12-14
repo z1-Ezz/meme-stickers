@@ -152,13 +152,17 @@ res/                       icono vectorial pastel y tema claro
 docs/                      imágenes y texto de publicación
 ```
 
+## Apoyar a Z ☕
+
+Zticky es gratis y sin ánimo de lucro. Si te sirve y quieres agradecerlo, puedes hacer una donación voluntaria a Z en Ko-fi: [ko-fi.com/zz0ne](https://ko-fi.com/zz0ne). Donar no desbloquea nada ni da ventajas: es solo un café. Las donaciones voluntarias a Z no son venta ni monetización de la app por terceros, y no autorizan a nadie a monetizarla.
+
 ## Legal y manifiesto
 
 Zticky (antes Z_stickers) es una app de libre distribución y sin ánimo de lucro. Apoya el código abierto —código en GitHub para usar, estudiar, modificar y compartir sin ánimo de lucro— y el uso de la inteligencia artificial para democratizar la programación: que cualquier persona pueda crear sus propias herramientas sin ser programadora profesional.
 
 **No autorización de monetización.** Desde su primera versión, Zticky no está autorizada para monetizarse. No puede usarse con ánimo de lucro —venta, anuncios, pagos, suscripciones ni explotación comercial de la app o de versiones derivadas— y cualquier intento de monetización requiere la autorización previa y expresa de Z. Sin esa autorización, no está permitido.
 
-Esta app es y siempre será gratis, sin anuncios ni pagos. Las imágenes de los pines pertenecen a sus autores y son para uso personal, no comercial. Sin garantías: úsala bajo tu responsabilidad.
+Esta app es y siempre será gratis, sin anuncios ni pagos dentro de la app. Las donaciones voluntarias a Z en Ko-fi no son venta ni monetización de la app por terceros y no desbloquean nada. Las imágenes de los pines pertenecen a sus autores y son para uso personal, no comercial. Sin garantías: úsala bajo tu responsabilidad.
 
 — Z
 
