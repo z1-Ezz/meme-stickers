@@ -1,6 +1,10 @@
+import es.z.memestickers.AddMedia;
 import es.z.memestickers.Appearance;
+import es.z.memestickers.PinIdentity;
 import es.z.memestickers.BoardInfoParser;
 import es.z.memestickers.Config;
+import es.z.memestickers.DialogStyle;
+import es.z.memestickers.FeedLogic;
 import es.z.memestickers.I18n;
 import es.z.memestickers.CachePolicy;
 import es.z.memestickers.ExportedIds;
@@ -10,11 +14,18 @@ import es.z.memestickers.BoardListParser;
 import es.z.memestickers.BoardRef;
 import es.z.memestickers.LocalFiles;
 import es.z.memestickers.LoginUrlGuard;
+import es.z.memestickers.LinkParser;
 import es.z.memestickers.LogoCrop;
+import es.z.memestickers.MediaDuration;
+import es.z.memestickers.MixedPackLogic;
+import es.z.memestickers.Kaomoji;
+import es.z.memestickers.WebpMuxer;
+import es.z.memestickers.Mp4Samples;
 import es.z.memestickers.Pin;
 import es.z.memestickers.PinMerge;
 import es.z.memestickers.PinVisibility;
 import es.z.memestickers.UpdateCheck;
+import es.z.memestickers.VideoSampling;
 import es.z.memestickers.VisualHash;
 
 import java.util.ArrayList;
@@ -63,12 +74,17 @@ public class PureTests {
         check(BoardRef.parseManual("ana", "con espacios!") == null,
                 "slug inválido rechazado");
 
-        // Ejemplo: único tablero concreto, nunca precargado por defecto
-        BoardRef ejemplo = BoardRef.exampleBoard();
-        check(ejemplo.isValid() && ejemplo.pageUrl().contains("/meme_/"),
-                "ejemplo meme_ enlazado");
+        // Tablero de Z: único concreto, nunca precargado por defecto
+        BoardRef zBoard = BoardRef.zBoard();
+        check(zBoard.isValid() && zBoard.pageUrl().equals(Config.Z_BOARD_URL)
+                && zBoard.pageUrl().contains("/zz0ne/meme_/"),
+                "tablero de Z meme_ enlazado");
+        check(zBoard.isZBoard() && !meme.isZBoard(), "isZBoard distingue");
+        check(BoardRef.followNoticeNeedsLogin(false)
+                && !BoardRef.followNoticeNeedsLogin(true),
+                "aviso seguir: login solo sin sesión");
         check(!new BoardRef("", "", "").isValid(), "sin tablero no válido");
-        check(!ejemplo.sameBoard(meme), "ejemplo no es el tablero elegido");
+        check(!zBoard.sameBoard(meme), "tablero de Z no es el elegido");
         check(Config.shareText().contains(Config.GITHUB_RELEASES_URL),
                 "compartir incluye enlace de descarga");
         check(Config.shareText().contains("sin ánimo de lucro")
@@ -421,7 +437,7 @@ public class PureTests {
         expReg.addAll(ExportedIds.pinKeys(expAyer));
         expReg.addAll(ExportedIds.pinKeys(locExp));
         PinVisibility.Result ocultas = PinVisibility.filter(
-                feed, expReg, false, 0, hoy0);
+                feed, expReg, false);
         check(ocultas.visible.size() == 2
                 && ocultas.visible.contains(visHoy)
                 && ocultas.visible.contains(locVis),
@@ -430,7 +446,7 @@ public class PureTests {
                 && ocultas.exportedInFilter == 3,
                 "exportadas ocultas: contador de ocultas");
         PinVisibility.Result solo = PinVisibility.filter(
-                feed, expReg, true, 0, hoy0);
+                feed, expReg, true);
         check(solo.visible.size() == 3
                 && solo.visible.contains(expHoy)
                 && solo.visible.contains(expAyer)
@@ -442,37 +458,37 @@ public class PureTests {
                 && solo.nonExportedInFilter == 2,
                 "solo exportadas: ninguna en color mezclada");
         PinVisibility.Result hoyOcultas = PinVisibility.filter(
-                feed, expReg, false, 1, hoy0);
+                feed, expReg, false);
         check(hoyOcultas.visible.size() == 2
-                && hoyOcultas.hiddenExported == 2,
-                "filtro hoy + exportadas ocultas combinados");
+                && hoyOcultas.hiddenExported == 3,
+                "sin filtro fecha: todo, exportadas ocultas");
         PinVisibility.Result ayerSolo = PinVisibility.filter(
-                feed, expReg, true, 2, hoy0);
-        check(ayerSolo.visible.size() == 1
+                feed, expReg, true);
+        check(ayerSolo.visible.size() == 3
                 && ayerSolo.visible.contains(expAyer),
-                "filtro ayer + solo exportadas");
+                "sin filtro fecha: solo exportadas de cualquier día");
         PinVisibility.Result hoySolo = PinVisibility.filter(
-                feed, expReg, true, 1, hoy0);
-        check(hoySolo.visible.size() == 2
+                feed, expReg, true);
+        check(hoySolo.visible.size() == 3
                 && hoySolo.visible.contains(expHoy)
                 && hoySolo.visible.contains(locExp),
-                "filtro hoy + solo exportadas, local incluida");
+                "sin filtro fecha: exportadas con local incluida");
         PinVisibility.Result semanaSolo = PinVisibility.filter(
-                feed, expReg, true, 3, hoy0);
+                feed, expReg, true);
         check(semanaSolo.visible.size() == 3,
-                "filtro 7 días + solo exportadas");
-        check(PinVisibility.filter(null, expReg, false, 0, hoy0)
+                "sin filtro fecha solo exportadas");
+        check(PinVisibility.filter(null, expReg, false)
                 .visible.isEmpty(), "filtrado null seguro");
-        check(PinVisibility.filter(feed, null, false, 0, hoy0)
+        check(PinVisibility.filter(feed, null, false)
                 .visible.size() == 5, "sin registro feed normal completo");
-        check(PinVisibility.filter(feed, null, true, 0, hoy0)
+        check(PinVisibility.filter(feed, null, true)
                 .visible.isEmpty(), "sin registro solo exportadas vacío");
         PinVisibility.Result semanaOcultas = PinVisibility.filter(
-                feed, expReg, false, 3, hoy0);
+                feed, expReg, false);
         check(semanaOcultas.visible.size() == 2
                 && semanaOcultas.hiddenExported == 3
                 && semanaOcultas.exportedInFilter == 3,
-                "filtro 7 días + exportadas ocultas combinados");
+                "sin filtro fecha exportadas ocultas");
         check(ocultas.visible.get(0) == locVis
                 && ocultas.visible.get(1) == visHoy
                 && feed.size() == 5,
@@ -490,12 +506,12 @@ public class PureTests {
                 many.add(pin("8" + (20000 + i), hoy0 + i));
             }
             PinVisibility.Result exact = PinVisibility.filter(
-                    many, manyReg, true, 0, hoy0);
+                    many, manyReg, true);
             check(exact.visible.size() == n
                     && exact.exportedInFilter == n
                     && exact.nonExportedInFilter == 11,
                     "solo exportadas conteo exacto " + n);
-            check(PinVisibility.filter(many, manyReg, false, 0, hoy0)
+            check(PinVisibility.filter(many, manyReg, false)
                     .visible.size() == 11,
                     "feed normal sin exportadas conteo " + n);
         }
@@ -678,7 +694,7 @@ public class PureTests {
                 .equals("https://example.com/r"), "download página");
         check(UpdateCheck.parseRelease("{}") == null, "release vacía");
         check(UpdateCheck.parseRelease(null) == null, "release null");
-        check(Config.VERSION_NAME.equals("1.7.0"), "versión config");
+        check(Config.VERSION_NAME.equals("2.0.0"), "versión config");
         check(Config.LEGAL_URL.endsWith("/blob/main/LICENSE"), "legal url");
 
         // Appearance: fondo siempre pastel, blanco/negro/sistema
@@ -729,9 +745,403 @@ public class PureTests {
         I18n.configure(I18n.PREF_ES, "en");
         check(I18n.t("Tu tablero").equals("Tu tablero"), "español texto original");
         check(PinVisibility.label(false).equals("◎ Exportadas"), "español exportadas");
-        check(Config.VERSION_NAME.equals("1.7.0"), "versión 1.7.0");
+        check(Config.VERSION_NAME.equals("2.0.0"), "versión 1.8.2");
 
+        // v1.8.0 contador/añadir
+        check(AddMedia.counter(0).equals("0 / 30"), "contador 0/30");
+        check(AddMedia.counter(12).equals("12 / 30"), "contador 12/30");
+        check(AddMedia.counter(99).equals("30 / 30"), "contador tope");
+        check(!AddMedia.canCreate(2) && AddMedia.canCreate(3) && AddMedia.canCreate(30) && !AddMedia.canCreate(31), "min3 max30");
+        check(AddMedia.isImageUrl("https://x.test/a.JPG?w=1"), "url imagen");
+        check(AddMedia.isAnimatedUrl("https://x.test/a.mp4"), "url video");
+        check("https://cdn.test/i.jpg?a=1&b=2".equals(AddMedia.ogContent("<meta property=\"og:image\" content=\"https://cdn.test/i.jpg?a=1&amp;b=2\">", "image")), "og image");
+        check(AddMedia.ogContent("<html></html>", "video") == null, "og sin video");
+        Pin pa = new Pin(); pa.fullUrl = "https://i.pinimg.com/736x/ab/cd/ef.jpg";
+        Pin pb = new Pin(); pb.thumbUrl = "http://i.pinimg.com/236x/ab/cd/ef.jpg?x=1";
+        check(PinIdentity.same(pa, pb), "same dedupe imagen");
+        I18n.configure(I18n.PREF_EN, "es");
+        check(I18n.t("➕ Añadir al feed").equals("➕ Add to feed"), "inglés añadir");
+        I18n.configure(I18n.PREF_ES, "en");
+
+        // v1.8.1 enlaces sin esquema + duración X/MP4
+        String xUrl = "https://x.com/miensha00/status/2119869530327732250";
+        check(xUrl.equals(LinkParser.extractFirstUrl("//x.com/miensha00/status/2119869530327732250")), "url //x.com normalizada");
+        check(xUrl.equals(LinkParser.extractFirstUrl("x.com/miensha00/status/2119869530327732250")), "url x.com sin esquema");
+        check(xUrl.equals(LinkParser.extractFirstUrl("mira esto: x.com/miensha00/status/2119869530327732250.")), "url en frase sin esquema");
+        check("https://www.instagram.com/p/ABC123/".equals(LinkParser.extractFirstUrl("www.instagram.com/p/ABC123/")), "instagram sin esquema");
+        check("https://cdn.example.com/a/b.gif?x=1".equals(LinkParser.extractFirstUrl("//cdn.example.com/a/b.gif?x=1")), "gif //cdn");
+        check(LinkParser.extractFirstUrl("hola.esto no es enlace") == null, "texto sin enlace");
+        check(LinkParser.extractFirstUrl("escribe a ana@example.com") == null, "email no es enlace");
+        check("2119869530327732250".equals(LinkParser.statusId(LinkParser.extractFirstUrl("//x.com/miensha00/status/2119869530327732250"))), "status id enlace //");
+        String syn = "{\"video\":{\"durationMs\":0,\"variants\":[{\"src\":\"https://video.twimg.com/tweet_video/HWtKGOmWcAASIza.mp4\"}]},\"mediaDetails\":[{\"type\":\"animated_gif\",\"video_info\":{\"variants\":[{\"bitrate\":0,\"url\":\"https://video.twimg.com/tweet_video/HWtKGOmWcAASIza.mp4\"}]}}]}";
+        java.util.List<LinkParser.Variant> vars = LinkParser.parseSyndicationVariants(syn);
+        check(vars.size() == 1 && vars.get(0).url.endsWith("HWtKGOmWcAASIza.mp4"), "syndication variante gif x");
+        check(vars.get(0).durationMs == 0, "syndication durationMs 0 ignorada");
+        check(LinkParser.parseDeclaredDurationMs("{\"durationMs\":3400}") == 3400, "durationMs declarada");
+        check(LinkParser.parseDeclaredDurationMs("{\"duration\":3.4}") == 3400, "duration segundos fx");
+        java.util.List<LinkParser.Variant> fx = LinkParser.parseFxTwitterVariants("{\"duration\":3.4,\"url\":\"https://video.twimg.com/tweet_video/HWtKGOmWcAASIza.mp4\"}");
+        check(fx.size() == 1 && fx.get(0).durationMs == 3400, "fx variante con duración");
+        check(MediaDuration.mp4DurationMs(syntheticMp4(100, 340, 51, 40)) == 3400, "mp4 mvhd 100/340 = 3.4s");
+        check(MediaDuration.mp4DurationMs(syntheticMp4(0, 0, 51, 1000)) == 3400, "mp4 stts 51 muestras");
+        check(MediaDuration.mp4DurationMs(new byte[]{0,0,0,1}) == 0, "mp4 basura duración 0");
+        check(MediaDuration.mp4DurationMs(null) == 0, "mp4 null duración 0");
+        I18n.configure(I18n.PREF_EN, "es");
+        check(I18n.t("Descárgalo y añádelo con ➕ como archivo, o prueba otro enlace.").contains("Download it"), "inglés error duración");
+        I18n.configure(I18n.PREF_ES, "en");
+        // v1.8.1 Instagram historias/compartir
+        String story = "https://www.instagram.com/stories/usuario/123456789/?igsh=abc";
+        check(AddMedia.isInstagramStory(story), "historia instagram detectada");
+        check("123456789".equals(AddMedia.instagramStoryId(story)), "id historia");
+        check(AddMedia.instagramCandidates(story).size() == 2
+                && AddMedia.instagramCandidates(story).get(1).contains("__a=1"), "candidatos historia");
+        java.util.List<String> post = AddMedia.instagramCandidates("https://www.instagram.com/p/ABC123/");
+        check(post.toString().contains("embed/") && post.toString().contains("media/?size=l"), "candidatos post embed/media");
+        String igHtml = "{\"display_url\":\"https:\\/\\/scontent.cdninstagram.com\\/v\\/t51.2885-15\\/s1080x1080\\/foto.jpg?x=1\\u0026y=2\",\"profile_pic_url\":\"https://scontent.cdninstagram.com/v/t51.2885-19/s150x150/perfil.jpg\"}";
+        check(AddMedia.extractInstagramImage(igHtml).contains("s1080x1080/foto.jpg?x=1&y=2"), "display_url instagram desescapada");
+        check(AddMedia.extractInstagramImage("<meta property=\"og:image\" content=\"https://scontent.cdninstagram.com/v/t51.2885-19/s150x150/perfil.jpg\">") == null, "og perfil rechazada");
+        check(AddMedia.extractInstagramVideo("{\"video_url\":\"https:\\/\\/scontent.cdninstagram.com\\/v\\/video.mp4\"}").endsWith("video.mp4"), "video_url instagram");
+        check(AddMedia.looksLikeLoginWall("<a href=\"/accounts/login/?next=/stories/\">", ""), "muro login instagram");
+        I18n.configure(I18n.PREF_EN, "es");
+        check(I18n.t("➕ Añadir archivo").equals("➕ Add file"), "inglés añadir archivo");
+        check(I18n.t("Instagram no deja ver el medio de una historia desde su enlace sin iniciar sesión en Instagram, y las historias caducan a las 24 h. Vía que sí funciona: en Instagram descarga o haz captura de la historia y compártela como imagen a Zticky, o añádela aquí con ➕ como archivo.").contains("24 hours"), "inglés historia instagram");
+        I18n.configure(I18n.PREF_ES, "en");
+        I18n.configure(I18n.PREF_EN, "es");
+        check(I18n.t("▶  Ver GIFs animados").equals("▶  View animated GIFs"), "inglés ver gifs desde más");
+        I18n.configure(I18n.PREF_ES, "en");
+        check(!AddMedia.counterVisible(0) && AddMedia.counterVisible(1) && AddMedia.counterVisible(30), "contador oculto 0 visible >=1");
+        check(!AddMedia.whatsappVisible(0, false) && AddMedia.whatsappVisible(1, false)
+                && AddMedia.whatsappVisible(30, false), "whatsapp oculto 0 visible >=1");
+        check(!AddMedia.whatsappVisible(1, true) && !AddMedia.whatsappVisible(0, true),
+                "whatsapp oculto al marcar exportados");
+        I18n.configure(I18n.PREF_EN, "es");
+        check(I18n.t("El contador y el botón de WhatsApp solo aparecen cuando empiezas a elegir stickers o GIF.").contains("WhatsApp button only appear"), "inglés contador y whatsapp ocultos");
+        I18n.configure(I18n.PREF_EN, "es");
+        check(I18n.t("📌 Sigue mi tablero de stickers").equals("📌 Follow my sticker board"), "inglés sigue mi tablero");
+        check(I18n.t("📌 Para que Pinterest te muestre más de 25 stickers, inicia sesión y añade a tu perfil mi tablero. Después podrás verlo entero en la app.").contains("more than 25"), "inglés aviso +25");
+        check(I18n.t("Seguir en Pinterest ↗").equals("Follow on Pinterest ↗"), "inglés seguir pinterest");
+        I18n.configure(I18n.PREF_ES, "en");
+        // v1.8.2 GIF de X: muestreo secuencial por PTS (sin seeks)
+        check(VideoSampling.stepMs(15) == 67, "paso 15fps 67ms");
+        check(VideoSampling.stepMs(100) == 40, "paso mínimo 40ms");
+        check(VideoSampling.normalizedPtsMs(130000, 130000) == 0, "pts edit-list a cero");
+        check(VideoSampling.normalizedPtsMs(0, -130000) == 130, "pts tras dts negativo");
+        check(VideoSampling.normalizedPtsMs(50000, 130000) == 0, "pts anterior recortado");
+        check(VideoSampling.sampleCount(3400, 67) == 51, "muestras 3.4s a 15fps");
+        // PTS reales del MP4 de X 2119869530327732250: 51 fotogramas,
+        // 480x476, 15 fps, B-frames; en orden de presentación.
+        long[] xPts = new long[51];
+        for (int i = 0; i < xPts.length; i++) xPts[i] = Math.round(i * 3400.0 / 51);
+        VideoSampling.Sampler sampler15 = new VideoSampling.Sampler(15, 3400);
+        int emitted15 = 0;
+        for (long pts : xPts) if (sampler15.accept(pts) > 0) emitted15++;
+        check(emitted15 >= 49 && emitted15 <= 51, "x gif 15fps emite ~51: " + emitted15);
+        VideoSampling.Sampler sampler12 = new VideoSampling.Sampler(12, 3400);
+        int emitted12 = 0;
+        for (long pts : xPts) if (sampler12.accept(pts) > 0) emitted12++;
+        check(emitted12 >= 39 && emitted12 <= 42, "x gif 12fps emite ~41: " + emitted12);
+        VideoSampling.Sampler sampler5 = new VideoSampling.Sampler(5, 3400);
+        int emitted5 = 0;
+        for (long pts : xPts) if (sampler5.accept(pts) > 0) emitted5++;
+        check(emitted5 >= 16 && emitted5 <= 18, "x gif 5fps emite ~17: " + emitted5);
+        VideoSampling.Sampler sparse = new VideoSampling.Sampler(15, 3400);
+        check(sparse.accept(0) > 0 && sparse.accept(1000) > 0
+                && sparse.emitted() == 2, "hueco sin duplicar fotograma");
+        VideoSampling.Sampler capped = new VideoSampling.Sampler(15, 1000);
+        int cappedEmitted = 0;
+        for (long pts : xPts) if (capped.accept(pts) > 0) cappedEmitted++;
+        check(cappedEmitted <= 15 && capped.done(), "tope 10s respeta cap");
+        int[] fitX = VideoSampling.fitDimensions(480, 476, 480, 0);
+        check(fitX[0] == 480 && fitX[1] == 476, "fit x 480x476");
+        int[] fitRot = VideoSampling.fitDimensions(480, 476, 480, 90);
+        check(fitRot[0] == 476 && fitRot[1] == 480, "fit rotado 476x480");
+        int[] fitBig = VideoSampling.fitDimensions(1920, 1080, 480, 0);
+        check(fitBig[0] == 480 && fitBig[1] == 270, "fit 1080p a 480");
+        check(VideoSampling.mapDstToSrc(0, 0, 480, 476, 480, 476, 0) == 0,
+                "mapa esquina sin rotar");
+        int mapped90 = VideoSampling.mapDstToSrc(0, 0, 476, 480, 480, 476, 90);
+        check((mapped90 >> 16) == 0 && (mapped90 & 0xFFFF) == 475,
+                "mapa esquina rotada 90");
+        check(VideoSampling.yuvToArgb(16, 128, 128, 0, 0) == 0xFF000000,
+                "yuv negro limitado");
+        check(VideoSampling.yuvToArgb(235, 128, 128, 0, 0) == 0xFFFFFFFF,
+                "yuv blanco limitado");
+        int yuvRed = VideoSampling.yuvToArgb(81, 90, 240, 2, 2);
+        check(((yuvRed >> 16) & 0xFF) > 240 && ((yuvRed >> 8) & 0xFF) < 20
+                && (yuvRed & 0xFF) < 20, "yuv rojo bt601");
+        check(VideoSampling.yuvToArgb(0, 128, 128, 1, 1) == 0xFF000000,
+                "yuv negro completo bt709");
+        I18n.configure(I18n.PREF_EN, "es");
+        check(I18n.t("Arreglado sacar GIFs de publicaciones de X: ahora el vídeo se decodifica fotograma a fotograma en orden, sin depender de que Android acierte al saltar a un instante.").contains("frame by frame"),
+                "inglés gif x secuencial");
+        I18n.configure(I18n.PREF_ES, "en");
+        // v1.9.0 Asies: origen, mezcla, tipo único y nombre sticker
+        check(Config.VERSION_NAME.equals("2.0.0")
+                && Config.VERSION_CODENAME.equals("Veido")
+                && Config.versionLabel().equals("2.0.0 · Veido")
+                && Config.VERSION_CODENAME.matches("[A-Za-z]+"),
+                "v2.0.0 Veido una palabra sin símbolos");
+        check(FeedLogic.includesBoard(FeedLogic.SOURCE_BOARD)
+                && !FeedLogic.includesImported(FeedLogic.SOURCE_BOARD)
+                && !FeedLogic.includesBoard(FeedLogic.SOURCE_IMPORTED)
+                && FeedLogic.includesImported(FeedLogic.SOURCE_IMPORTED)
+                && FeedLogic.includesBoard(FeedLogic.SOURCE_ALL)
+                && FeedLogic.includesImported(FeedLogic.SOURCE_ALL)
+                && FeedLogic.normalizeSource(99) == FeedLogic.SOURCE_ALL,
+                "origen tablero/importados/todo");
+        Pin mixPin = pin("700", 3000);
+        GifIndex.Item mixGif = new GifIndex.Item(); mixGif.id = "g1"; mixGif.createdAt = 2000;
+        Pin mixPin2 = pin("701", 1000);
+        java.util.List<Object> mixed = FeedLogic.merge(
+                java.util.Arrays.asList(mixPin, mixPin2),
+                java.util.Collections.singletonList(mixGif));
+        check(mixed.size() == 3 && mixed.get(0) == mixPin
+                && mixed.get(1) == mixGif && mixed.get(2) == mixPin2,
+                "todo mezclado por fecha");
+        check(FeedLogic.canSelect(false, 2, 0) && FeedLogic.canSelect(true, 2, 0)
+                && FeedLogic.canSelect(true, 0, 2) && FeedLogic.canSelect(false, 0, 2),
+                "carpeta mixta sin bloqueo por tipo");
+        Set<String> hiddenKeys = new HashSet<>();
+        hiddenKeys.add(visHoy.key());
+        check(!PinVisibility.filter(feed, expReg, false, hiddenKeys).visible.contains(visHoy),
+                "eliminar del feed oculta pin");
+        I18n.configure(I18n.PREF_EN, "es");
+        check(I18n.t("Tablero").equals("Board") && I18n.t("Importados").equals("Imported")
+                && I18n.t("👁 Visualizar").equals("👁 View")
+                && I18n.t("Eliminar del feed").equals("Remove from feed")
+                && Config.versionLabel().contains("Veido"),
+                "inglés origen visualizar Veido");
+        I18n.configure(I18n.PREF_ES, "en");
+
+        // v1.9.2 muestras MP4 sin extractor
+        byte[] avcMp4 = syntheticAvcMp4();
+        Mp4Samples parsed = Mp4Samples.parse(avcMp4);
+        check(parsed != null && parsed.samples.size() == 3, "mp4 muestras 3");
+        check(parsed != null && parsed.width == 480 && parsed.height == 476, "mp4 muestras 480x476");
+        check(parsed != null && parsed.sps != null && parsed.pps != null && parsed.lengthSize == 4, "mp4 avcC sps/pps");
+        check(parsed != null && parsed.samples.get(0).key && !parsed.samples.get(1).key, "mp4 keyframes stss");
+        check(parsed != null && parsed.samples.get(2).ptsUs == 134000, "mp4 pts ctts "+(parsed==null?-1:parsed.samples.get(2).ptsUs));
+        check(parsed != null && avcMp4[parsed.samples.get(1).offset+4] == 0x41, "mp4 offset muestra");
+        check(Mp4Samples.parse(new byte[]{0,0,0,1}) == null, "mp4 basura muestras null");
+        // v1.9.3 AVCC->AnnexB: keyframe SPS+PPS+NAL con start codes, sin longitudes
+        byte[] annex0 = parsed==null?new byte[0]:parsed.sampleAnnexB(avcMp4, parsed.samples.get(0));
+        check(annex0.length>12 && annex0[0]==0&&annex0[1]==0&&annex0[2]==0&&annex0[3]==1
+            && annex0[4]==parsed.sps[0], "annexB keyframe sps primero");
+        byte[] annex1 = parsed==null?new byte[0]:parsed.sampleAnnexB(avcMp4, parsed.samples.get(1));
+        check(annex1.length>=5 && annex1[0]==0&&annex1[3]==1 && annex1[4]==0x41, "annexB muestra nal 0x41");
+        check(parsed!=null && parsed.minPtsUs()==0, "mp4 minPts normalizado");
+        byte[] csd = parsed==null?new byte[0]:Mp4Samples.annexB(parsed.sps);
+        check(csd.length==parsed.sps.length+4 && csd[0]==0&&csd[1]==0&&csd[2]==0&&csd[3]==1
+            && csd[4]==parsed.sps[0], "annexB csd start code 00000001");
+        I18n.configure(I18n.PREF_EN, "es");
+        check(I18n.t("Ver novedades en GitHub ↗").contains("GitHub"), "ingles enlace novedades");
+        I18n.configure(I18n.PREF_ES, "en");
+        // v1.9.4 carpeta mixta: selección sin bloqueo, total máx. 30
+        check(FeedLogic.canSelect(false, 2, 5) && FeedLogic.canSelect(true, 5, 2)
+                && FeedLogic.canSelect(false, 29, 0) && FeedLogic.canSelect(true, 0, 29)
+                && !FeedLogic.canSelect(false, 15, 15)
+                && !FeedLogic.canSelect(true, 30, 0)
+                && !FeedLogic.canSelect(false, 0, 30),
+                "mixta canSelect solo manda el total 30");
+        MixedPackLogic.Plan two = MixedPackLogic.plan(4, 3);
+        check(two.kind == MixedPackLogic.KIND_TWO_PACKS && two.packCount() == 2
+                && two.staticPackSize() == 4 && two.animatedGifs == 3
+                && two.posterGifs == 0 && two.leftoverPins == 0
+                && two.leftoverGifs == 0, "mixta 4+3 dos paquetes mismo nombre");
+        check(MixedPackLogic.plan(27, 3).packCount() == 2
+                && MixedPackLogic.plan(30, 0).kind
+                        == MixedPackLogic.KIND_STATIC_ONLY
+                && MixedPackLogic.plan(0, 30).kind
+                        == MixedPackLogic.KIND_ANIMATED_ONLY
+                && MixedPackLogic.plan(1, 1).kind
+                        == MixedPackLogic.KIND_INVALID
+                && MixedPackLogic.plan(20, 11).kind
+                        == MixedPackLogic.KIND_INVALID,
+                "mixta limites 3..30 total");
+        // v1.9.5: GIF nunca foto fija; tipo corto se repite animado/estático hasta 3
+        for (int[] c : new int[][]{{2,2},{1,2},{2,1},{5,2},{2,10},{1,5},{2,3}}) {
+            MixedPackLogic.Plan r=MixedPackLogic.plan(c[0],c[1]);
+            check(r.kind==MixedPackLogic.KIND_TWO_PACKS && r.posterGifs==0
+                && r.animatedGifs==c[1] && r.staticPackSize()>=3
+                && r.animatedPackSize()>=3 && !r.needsChoice(),
+                "gif animado real sin poster "+c[0]+"+"+c[1]);
+        }
+        check(MixedPackLogic.plan(5,2).repeatGifs==1
+            && MixedPackLogic.plan(2,10).repeatPins==1
+            && MixedPackLogic.plan(1,1).kind==MixedPackLogic.KIND_INVALID,
+            "repeticion solo minimo whatsapp");
+        for(int pins=0;pins<=30;pins++)for(int gifs=0;gifs<=30-pins;gifs++){
+            if(pins+gifs<3)continue;MixedPackLogic.Plan r=MixedPackLogic.plan(pins,gifs);
+            check(r.posterGifs==0 && (r.staticPackSize()==0||r.staticPackSize()>=3)
+                && (r.animatedPackSize()==0||r.animatedPackSize()>=3),
+                "exhaustivo sin poster "+pins+"+"+gifs);}
+        // Kaomoji: bibliografía amplia, sin repetir hasta agotar
+        check(Kaomoji.ALL.length>=120 && Kaomoji.unique(),"kaomoji bibliografia amplia unica");
+        java.util.Set<String> used=new java.util.HashSet<>();java.util.Random rnd=new java.util.Random(7);
+        for(int i=0;i<Kaomoji.ALL.length;i++){Kaomoji.Pick pk=Kaomoji.pick(used,rnd);
+            check(!pk.cycleReset && used.add(pk.kaomoji),"kaomoji sin repetir "+i);}
+        check(Kaomoji.pick(used,rnd).cycleReset,"kaomoji reinicia al agotar");
+        // WebP animado validado, estático rechazado
+        java.util.List<byte[]> frameChunks195=new java.util.ArrayList<>();
+        frameChunks195.add(WebpMuxer.extractFrameChunks(syntheticWebp()));
+        frameChunks195.add(WebpMuxer.extractFrameChunks(syntheticWebp()));
+        byte[] anim=WebpMuxer.muxAnimated(frameChunks195,java.util.Arrays.asList(100,100),512,512,false);
+        check(WebpMuxer.isAnimatedWebp(anim) && WebpMuxer.frameCount(anim)==2,"webp animado whatsapp valido");
+        check(!WebpMuxer.isAnimatedWebp(syntheticWebp()),"webp estatico rechazado como animado");
+        I18n.configure(I18n.PREF_EN,"es");
+        check(I18n.t("GIF siempre animado en WhatsApp, nunca foto fija.").contains("always animated")
+            && I18n.t("✓ Marcar como exportado").contains("Mark as exported"),"ingles v195");
+        I18n.configure(I18n.PREF_ES,"en");
+        // Cola secuencial: siguiente solo tras RESULT_OK
+        check(MixedPackLogic.nextAfterResult(0, 2, true) == 1
+                && MixedPackLogic.nextAfterResult(1, 2, true) == -1
+                && MixedPackLogic.nextAfterResult(0, 2, false) == -1
+                && MixedPackLogic.nextAfterResult(0, 1, true) == -1,
+                "mixta cola tras RESULT_OK");
+        // Ajustes limpios v1.9.4: FONDO sin nota, idioma sin explicación,
+        // versión sin texto sobre su nombre (claves retiradas)
+        check(!I18n.keys().contains("FONDO · SIEMPRE PASTEL")
+                && !I18n.keys().contains("Los tonos son siempre pastel; solo cambia el ")
+                && !I18n.keys().contains("Cambia al momento y se recuerda")
+                && !I18n.keys().contains(
+                        " · cada 1.x, nombre de un sticker del tablero de Z")
+                && !I18n.keys().contains("Columnas de la rejilla")
+                && !I18n.keys().contains("negro o el del sistema (siempre pastel), "),
+                "ajustes sin textos explicativos retirados");
+        I18n.configure(I18n.PREF_EN, "es");
+        check(I18n.t("Crear carpeta mixta").equals("Create mixed folder")
+                && I18n.t("FONDO").equals("BACKGROUND")
+                && I18n.t("Automático").equals("Automatic")
+                && I18n.t("Carpeta mixta: mezcla stickers y GIF (máx. 30 en total). WhatsApp crea dos carpetas con el mismo nombre, estática y animada; confirma dos veces.")
+                        .contains("Mixed folder")
+                && I18n.t("Máximo 30 en total entre stickers y GIF")
+                        .contains("Maximum 30"),
+                "ingles mixta y ajustes");
+        I18n.configure(I18n.PREF_ES, "en");
+        // v2.0.0 Veido: ventanas redondas Android moderno
+        check(DialogStyle.RADIUS_DP == 32
+                && DialogStyle.BUTTON_RADIUS_DP >= 99
+                && DialogStyle.INPUT_RADIUS_DP >= 24
+                && DialogStyle.DIM_AMOUNT > 0.3f
+                && DialogStyle.DIM_AMOUNT < 0.6f
+                && DialogStyle.BUTTON_MIN_HEIGHT_DP >= 52,
+                "dialogos modernos esquinas velo pildora");
+        check(DialogStyle.widthDp(360) == 328
+                && DialogStyle.widthDp(1200) == DialogStyle.MAX_WIDTH_DP
+                && DialogStyle.widthDp(20) == 0,
+                "dialogos ancho margen y tope");
+        check(Config.VERSION_NAME.equals("2.0.0")
+                && Config.VERSION_CODENAME.equals("Veido")
+                && Config.versionLabel().equals("2.0.0 · Veido"),
+                "v2.0.0 Veido");
+        I18n.configure(I18n.PREF_EN, "es");
+        check(I18n.t("Ventanas redondas estilo Android moderno en toda la app.")
+                        .contains("rounded windows")
+                && I18n.t("Convirtiendo GIF").equals("Converting GIF"),
+                "ingles v2.0.0 Veido");
+        I18n.configure(I18n.PREF_ES, "en");
         System.out.println("OK " + checks + " checks");
+    }
+
+
+    private static byte[] syntheticWebp(){
+        java.io.ByteArrayOutputStream b=new java.io.ByteArrayOutputStream();
+        b.writeBytes("WEBP".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+        b.writeBytes("VP8L".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+        b.write(1);b.write(0);b.write(0);b.write(0);b.write(0x2f);b.write(0);
+        byte[] body=b.toByteArray();java.io.ByteArrayOutputStream o=new java.io.ByteArrayOutputStream();
+        o.writeBytes("RIFF".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+        o.write(body.length);o.write(0);o.write(0);o.write(0);o.writeBytes(body);return o.toByteArray();}
+    private static byte[] syntheticAvcMp4() {
+        // mdat primero: 3 muestras AVCC de 6,5,5 bytes en un chunk
+        byte[] mdatBody = {0,0,0,2,0x65,1, 0,0,0,1,0x41, 0,0,0,1,0x41};
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        writeBox(out,"ftyp",new byte[]{'i','s','o','5',0,0,2,0,'i','s','o','6'});
+        int mdatOffset = out.size() + 8;
+        writeBox(out,"mdat",mdatBody);
+        java.io.ByteArrayOutputStream moov=new java.io.ByteArrayOutputStream();
+        java.io.ByteArrayOutputStream trak=new java.io.ByteArrayOutputStream();
+        java.io.ByteArrayOutputStream mdia=new java.io.ByteArrayOutputStream();
+        java.io.ByteArrayOutputStream hdlr=new java.io.ByteArrayOutputStream();
+        writeU32(hdlr,0);writeU32(hdlr,0);for(char c:"vide".toCharArray())hdlr.write(c);writeU32(hdlr,0);
+        writeBox(mdia,"hdlr",hdlr.toByteArray());
+        java.io.ByteArrayOutputStream mdhd=new java.io.ByteArrayOutputStream();
+        writeU32(mdhd,0);writeU32(mdhd,0);writeU32(mdhd,0);writeU32(mdhd,1000);writeU32(mdhd,200);
+        writeBox(mdia,"mdhd",mdhd.toByteArray());
+        java.io.ByteArrayOutputStream minf=new java.io.ByteArrayOutputStream();
+        java.io.ByteArrayOutputStream stbl=new java.io.ByteArrayOutputStream();
+        // stsd avc1 480x476 + avcC
+        java.io.ByteArrayOutputStream avcC=new java.io.ByteArrayOutputStream();
+        avcC.write(1);avcC.write(0x64);avcC.write(0);avcC.write(0x1f);avcC.write(0xff);
+        avcC.write(0xe1);avcC.write(0);avcC.write(3);avcC.write(0x67);avcC.write(0x64);avcC.write(0x1f);
+        avcC.write(1);avcC.write(0);avcC.write(2);avcC.write(0x68);avcC.write(0xee);
+        java.io.ByteArrayOutputStream avc1=new java.io.ByteArrayOutputStream();
+        for(int i=0;i<24;i++)avc1.write(0);
+        avc1.write(480>>8);avc1.write(480&255);avc1.write(476>>8);avc1.write(476&255);
+        for(int i=0;i<50;i++)avc1.write(0);
+        writeBox(avc1,"avcC",avcC.toByteArray());
+        java.io.ByteArrayOutputStream stsd=new java.io.ByteArrayOutputStream();
+        writeU32(stsd,0);writeU32(stsd,1);writeBox(stsd,"avc1",avc1.toByteArray());
+        writeBox(stbl,"stsd",stsd.toByteArray());
+        java.io.ByteArrayOutputStream stts=new java.io.ByteArrayOutputStream();
+        writeU32(stts,0);writeU32(stts,1);writeU32(stts,3);writeU32(stts,67);
+        writeBox(stbl,"stts",stts.toByteArray());
+        java.io.ByteArrayOutputStream ctts=new java.io.ByteArrayOutputStream();
+        writeU32(ctts,0);writeU32(ctts,1);writeU32(ctts,3);writeU32(ctts,0);
+        // pts muestra2 = 134-1? dts 134, ctts 0 -> ajusta abajo con delta 67: 0,67,134
+        writeBox(stbl,"ctts",ctts.toByteArray());
+        java.io.ByteArrayOutputStream stss=new java.io.ByteArrayOutputStream();
+        writeU32(stss,0);writeU32(stss,1);writeU32(stss,1);
+        writeBox(stbl,"stss",stss.toByteArray());
+        java.io.ByteArrayOutputStream stsc=new java.io.ByteArrayOutputStream();
+        writeU32(stsc,0);writeU32(stsc,1);writeU32(stsc,1);writeU32(stsc,3);writeU32(stsc,1);
+        writeBox(stbl,"stsc",stsc.toByteArray());
+        java.io.ByteArrayOutputStream stsz=new java.io.ByteArrayOutputStream();
+        writeU32(stsz,0);writeU32(stsz,0);writeU32(stsz,3);writeU32(stsz,6);writeU32(stsz,5);writeU32(stsz,5);
+        writeBox(stbl,"stsz",stsz.toByteArray());
+        java.io.ByteArrayOutputStream stco=new java.io.ByteArrayOutputStream();
+        writeU32(stco,0);writeU32(stco,1);writeU32(stco,mdatOffset);
+        writeBox(stbl,"stco",stco.toByteArray());
+        writeBox(minf,"stbl",stbl.toByteArray());
+        writeBox(mdia,"minf",minf.toByteArray());
+        writeBox(trak,"mdia",mdia.toByteArray());
+        writeBox(moov,"trak",trak.toByteArray());
+        writeBox(out,"moov",moov.toByteArray());
+        return out.toByteArray();
+    }
+    private static byte[] syntheticMp4(int mvScale, int mvUnits, int samples, int sampleDelta) {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        writeBox(out, "ftyp", new byte[]{'i','s','o','5',0,0,2,0,'i','s','o','6','m','p','4','1'});
+        java.io.ByteArrayOutputStream moov = new java.io.ByteArrayOutputStream();
+        java.io.ByteArrayOutputStream mvhd = new java.io.ByteArrayOutputStream();
+        writeU32(mvhd, 0); writeU32(mvhd, 0); writeU32(mvhd, 0);
+        writeU32(mvhd, mvScale); writeU32(mvhd, mvUnits);
+        writeBox(moov, "mvhd", mvhd.toByteArray());
+        java.io.ByteArrayOutputStream trak = new java.io.ByteArrayOutputStream();
+        java.io.ByteArrayOutputStream mdia = new java.io.ByteArrayOutputStream();
+        java.io.ByteArrayOutputStream mdhd = new java.io.ByteArrayOutputStream();
+        writeU32(mdhd, 0); writeU32(mdhd, 0); writeU32(mdhd, 0);
+        writeU32(mdhd, 15000); writeU32(mdhd, mvUnits == 0 ? 0 : 51000);
+        writeBox(mdia, "mdhd", mdhd.toByteArray());
+        java.io.ByteArrayOutputStream minf = new java.io.ByteArrayOutputStream();
+        java.io.ByteArrayOutputStream stbl = new java.io.ByteArrayOutputStream();
+        java.io.ByteArrayOutputStream stts = new java.io.ByteArrayOutputStream();
+        writeU32(stts, 0); writeU32(stts, 1); writeU32(stts, samples); writeU32(stts, sampleDelta);
+        writeBox(stbl, "stts", stts.toByteArray());
+        writeBox(minf, "stbl", stbl.toByteArray());
+        writeBox(mdia, "minf", minf.toByteArray());
+        writeBox(trak, "mdia", mdia.toByteArray());
+        writeBox(moov, "trak", trak.toByteArray());
+        writeBox(out, "moov", moov.toByteArray());
+        return out.toByteArray();
+    }
+    private static void writeBox(java.io.ByteArrayOutputStream out, String type, byte[] body) {
+        writeU32(out, body.length + 8);
+        for (int i = 0; i < 4; i++) out.write(type.charAt(i));
+        out.write(body, 0, body.length);
+    }
+    private static void writeU32(java.io.ByteArrayOutputStream out, long v) {
+        out.write((int) (v >>> 24) & 0xFF); out.write((int) (v >>> 16) & 0xFF);
+        out.write((int) (v >>> 8) & 0xFF); out.write((int) v & 0xFF);
     }
     /** Meme sintético: fondo claro, bloque oscuro, círculo de color, texto falso. */
     private static int[] syntheticMeme(int w, int h, int noise) {

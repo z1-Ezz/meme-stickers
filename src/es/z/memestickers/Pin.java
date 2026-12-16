@@ -11,6 +11,9 @@ public class Pin {
     /** URI SAF si es una imagen de carpeta local; vacío si es un pin. */
     public String localUri = I18n.t("");
 
+    private transient String cachedKey;
+    private transient String cachedKeySource;
+
     public boolean isLocal() {
         return localUri != null && !localUri.isEmpty();
     }
@@ -19,7 +22,13 @@ public class Pin {
      *  URI local o id real. Misma imagen = misma clave, venga de
      *  donde venga y con el tamaño de pinimg que venga. */
     public String key() {
-        return PinIdentity.primaryKey(this);
+        // Cacheada: pintar/filtrar miles de pines no renormaliza URLs.
+        String src = id + "\0" + fullUrl + "\0" + thumbUrl + "\0" + localUri;
+        if (cachedKey == null || !src.equals(cachedKeySource)) {
+            cachedKeySource = src;
+            cachedKey = PinIdentity.primaryKey(this);
+        }
+        return cachedKey;
     }
 
     public JSONObject toJson() {

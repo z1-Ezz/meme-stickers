@@ -38,7 +38,7 @@ public class PinStore {
         if (board == null && hasLegacyBoardData()) {
             // Actualización desde el antiguo tablero precargado: se
             // guarda como elegido (con su caché) en vez de perderlo.
-            board = BoardRef.exampleBoard();
+            board = BoardRef.zBoard();
             persistSelection(board);
         }
         migrateLegacyCache();
@@ -108,7 +108,7 @@ public class PinStore {
 
     /** ¿El tablero en uso es el que traía precargado la app antigua? */
     private boolean isLegacyBoard() {
-        return board != null && board.sameBoard(BoardRef.exampleBoard());
+        return board != null && board.sameBoard(BoardRef.zBoard());
     }
 
     private File cacheFile() {

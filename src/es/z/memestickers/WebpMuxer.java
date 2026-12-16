@@ -92,7 +92,28 @@ public final class WebpMuxer {
         return riff.toByteArray();
     }
 
-    /** Lista de fourcc de primer nivel, para tests y diagnóstico. */
+    /** Validación WhatsApp animado: VP8X con flag animación, ANIM,
+     * al menos 2 ANMF, lienzo 512x512 y <=500 KB. Nunca estático. */
+    public static boolean isAnimatedWebp(byte[] webp){
+        if(webp==null||webp.length<30||webp.length>500*1024)return false;
+        if(!isFourcc(webp,0,"RIFF")||!isFourcc(webp,8,"WEBP"))return false;
+        boolean vp8x=false,anim=false;int frames=0,w=0,h=0,off=12;
+        while(off+8<=webp.length){long size=u32(webp,off+4);
+            if(off+8+size>webp.length)return false;
+            if(isFourcc(webp,off,"VP8X")&&size>=10){vp8x=(webp[off+8]&0x02)!=0;
+                w=1+(webp[off+12]&255)+((webp[off+13]&255)<<8)+((webp[off+14]&255)<<16);
+                h=1+(webp[off+15]&255)+((webp[off+16]&255)<<8)+((webp[off+17]&255)<<16);}
+            if(isFourcc(webp,off,"ANIM"))anim=true;
+            if(isFourcc(webp,off,"ANMF"))frames++;
+            off+=8+size+(size&1);}
+        return vp8x&&anim&&frames>=2&&w==512&&h==512;
+    }
+    public static int frameCount(byte[] webp){int n=0,off=12;
+        if(webp==null)return 0;
+        while(off+8<=webp.length){long size=u32(webp,off+4);
+            if(off+8+size>webp.length)break;
+            if(isFourcc(webp,off,"ANMF"))n++;off+=8+size+(size&1);}return n;}
+
 
     private static byte[] findChunk(byte[] webp, String fourcc) {
         if (webp == null || webp.length < 20) return null;

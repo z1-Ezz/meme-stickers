@@ -8,7 +8,7 @@ import java.util.Locale;
  * Referencia a un tablero de Pinterest elegible dentro de la app.
  * Java puro (sin Android) para poder probarlo en host. No hay tablero
  * por defecto: el elegido se guarda en preferencias y Config.java solo
- * aporta el tablero de ejemplo de la barra lateral.
+ * aporta el tablero de Z de la barra lateral.
  */
 public class BoardRef {
     public String username = I18n.t("");
@@ -26,10 +26,22 @@ public class BoardRef {
         this.name = name == null || name.trim().isEmpty() ? this.slug : name.trim();
     }
 
-    /** Tablero de ejemplo («Mira este ejemplo»); nunca se precarga. */
-    public static BoardRef exampleBoard() {
-        return new BoardRef(Config.EXAMPLE_USERNAME, Config.EXAMPLE_SLUG,
-                Config.EXAMPLE_SLUG);
+    /** Tablero de Z («Sigue mi tablero de stickers»); nunca se precarga. */
+    public static BoardRef zBoard() {
+        return new BoardRef(Config.Z_BOARD_USERNAME, Config.Z_BOARD_SLUG,
+                Config.Z_BOARD_SLUG);
+    }
+
+    /** ¿Es este el tablero de Z enlazado en la barra lateral? */
+    public boolean isZBoard() { return sameBoard(zBoard()); }
+
+    /**
+     * Aviso compacto al conectar con el tablero de Z: sin sesión hay que
+     * entrar para pasar de 25; con sesión basta seguirlo/añadirlo en
+     * Pinterest. Nunca pantalla completa: globito descartable.
+     */
+    public static boolean followNoticeNeedsLogin(boolean loggedIn) {
+        return !loggedIn;
     }
 
     /** ¿Es una referencia completa usuario+slug? */

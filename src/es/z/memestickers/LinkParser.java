@@ -18,8 +18,16 @@ public final class LinkParser {
     public static final int KIND_VIDEO = 2;
     public static final int KIND_X_STATUS = 3;
 
-    private static final Pattern URL_PATTERN =
-            Pattern.compile("https?://[^\\s\"'<>]+", Pattern.CASE_INSENSITIVE);
+    private static final Pattern URL_PATTERN = Pattern.compile(
+            "(?<![A-Za-z0-9._%+\\-@])(?:https?://|//)?"
+                    + "(?:[A-Za-z0-9-]+\\.)+"
+                    + "(?:com|net|org|io|co|es|me|tv|app|dev|gg|xyz|info|biz|online|site|link|social|video|watch|to|ly|gl|be|cc|us|uk|de|fr|it|pt|nl|mx|ar|cl|pe|ve|br|jp|kr|cn|ru|in|au|ca)"
+                    + "(?::\\d+)?(?:/[^\\s\"'<>]*)?",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern DURATION_MS = Pattern.compile(
+            "\"(?:durationMs|duration_ms)\"\\s*:\\s*(\\d+)");
+    private static final Pattern DURATION_SEC = Pattern.compile(
+            "\"duration\"\\s*:\\s*([0-9]+(?:\\.[0-9]+)?)");
     private static final Pattern STATUS_PATTERN = Pattern.compile(
             "(?:twitter\\.com|x\\.com)/(?:#!/)?(?:[A-Za-z0-9_]+/status(?:es)?|i/status)/(\\d+)",
             Pattern.CASE_INSENSITIVE);
@@ -38,6 +46,7 @@ public final class LinkParser {
         public long bitrate = 0;
         public int width = 0;
         public int height = 0;
+        public long durationMs = 0;
 
         public Variant(String url, long bitrate) {
             this.url = url;
@@ -50,17 +59,77 @@ public final class LinkParser {
         }
     }
 
-    /** Primera URL http(s) del texto (pegar/compartir suele traer texto extra). */
+    /** Primera URL del texto; acepta https://, //host y host sin esquema. */
     public static String extractFirstUrl(String text) {
         if (text == null) return null;
         Matcher m = URL_PATTERN.matcher(text.trim());
-        if (!m.find()) return null;
-        String url = m.group();
-        // Recorta puntuación final típica al pegar en una frase.
-        while (!url.isEmpty() && I18n.t(".,;:!?)]").indexOf(url.charAt(url.length() - 1)) >= 0) {
-            url = url.substring(0, url.length() - 1);
+        while (m.find()) {
+            String url = cleanCandidate(m.group());
+            if (url != null) return normalizeUrl(url);
         }
-        return url;
+        return null;
+    }
+
+    /** //x.com/... y x.com/... pasan a https://x.com/... */
+    public static String normalizeUrl(String url) {
+        if (url == null) return null;
+        String u = cleanCandidate(url.trim());
+        if (u == null) return null;
+        if (u.startsWith("//")) return "https:" + u;
+        if (!u.toLowerCase(Locale.US).startsWith("http://")
+                && !u.toLowerCase(Locale.US).startsWith("https://")) {
+            return "https://" + u;
+        }
+        return u;
+    }
+
+    private static String cleanCandidate(String url) {
+        if (url == null) return null;
+        String u = url.trim();
+        while (!u.isEmpty() && ".,;:!?".indexOf(u.charAt(u.length() - 1)) >= 0) {
+            u = u.substring(0, u.length() - 1);
+        }
+        while (u.endsWith(")") && count(u, '(') < count(u, ')')) {
+            u = u.substring(0, u.length() - 1);
+        }
+        while (u.endsWith("]") && count(u, '[') < count(u, ']')) {
+            u = u.substring(0, u.length() - 1);
+        }
+        // Un dominio pelado solo vale si es una red conocida; un archivo
+        // o una ruta sí bastan en cualquier dominio.
+        String bare = u.replaceFirst("(?i)^https?://", "").replaceFirst("^//", "");
+        int slash = bare.indexOf('/');
+        String host = (slash < 0 ? bare : bare.substring(0, slash)).toLowerCase(Locale.US);
+        boolean known = host.equals("x.com") || host.endsWith(".x.com")
+                || host.equals("twitter.com") || host.endsWith(".twitter.com")
+                || host.equals("instagram.com") || host.endsWith(".instagram.com")
+                || host.equals("pinterest.com") || host.endsWith(".pinterest.com")
+                || host.equals("youtube.com") || host.endsWith(".youtube.com")
+                || host.equals("youtu.be") || host.equals("t.co");
+        if (slash < 0 && !known) return null;
+        return u.isEmpty() ? null : u;
+    }
+
+    private static int count(String s, char c) {
+        int n = 0;
+        for (int i = 0; i < s.length(); i++) if (s.charAt(i) == c) n++;
+        return n;
+    }
+
+    /** Duración declarada en JSON (X pone 0 en GIF: se ignora). */
+    public static long parseDeclaredDurationMs(String json) {
+        if (json == null) return 0;
+        Matcher m = DURATION_MS.matcher(json);
+        while (m.find()) {
+            long v = Long.parseLong(m.group(1));
+            if (v > 0) return v;
+        }
+        m = DURATION_SEC.matcher(json);
+        while (m.find()) {
+            double sec = Double.parseDouble(m.group(1));
+            if (sec > 0) return Math.round(sec * 1000.0);
+        }
+        return 0;
     }
 
     /** Id numérico si la URL es un estado de Twitter/X; null si no. */
@@ -129,6 +198,7 @@ public final class LinkParser {
     public static List<Variant> parseSyndicationVariants(String json) {
         List<Variant> out = new ArrayList<>();
         if (json == null) return out;
+        long declared = parseDeclaredDurationMs(json);
         Matcher m = JSON_URL.matcher(json);
         while (m.find()) {
             String url = unescapeJson(m.group(1));
@@ -136,7 +206,7 @@ public final class LinkParser {
             int from = Math.max(0, m.start() - 220);
             Matcher b = BITRATE.matcher(json.substring(from, m.start()));
             while (b.find()) bitrate = Long.parseLong(b.group(1));
-            addUnique(out, new Variant(url, bitrate));
+            Variant v = new Variant(url, bitrate); v.durationMs = declared; addUnique(out, v);
         }
         return out;
     }
@@ -145,8 +215,11 @@ public final class LinkParser {
     public static List<Variant> parseFxTwitterVariants(String json) {
         List<Variant> out = new ArrayList<>();
         if (json == null) return out;
+        long declared = parseDeclaredDurationMs(json);
         Matcher m = TWIMG_URL.matcher(unescapeJson(json));
-        while (m.find()) addUnique(out, new Variant(m.group(), 0));
+        while (m.find()) {
+            Variant v = new Variant(m.group(), 0); v.durationMs = declared; addUnique(out, v);
+        }
         return out;
     }
 
@@ -203,6 +276,7 @@ public final class LinkParser {
         for (Variant existing : out) {
             if (existing.url.equals(v.url)) {
                 if (existing.bitrate == 0 && v.bitrate > 0) existing.bitrate = v.bitrate;
+                if (existing.durationMs <= 0 && v.durationMs > 0) existing.durationMs = v.durationMs;
                 return;
             }
         }

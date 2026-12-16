@@ -20,6 +20,9 @@ import java.util.Set;
 public class ExportedStore {
     private final SharedPreferences prefs;
     private final Set<String> ids = new HashSet<>();
+    private int version = 0;
+    /** Sube al marcar: invalida cachés de gris en la rejilla. */
+    public synchronized int version() { return version; }
 
     public ExportedStore(Context ctx) {
         prefs = ctx.getSharedPreferences(I18n.t("exportados"), Context.MODE_PRIVATE);
@@ -49,7 +52,7 @@ public class ExportedStore {
             for (String key : ExportedIds.pinKeys(pin)) ids.add(key);
             if (!was) newly++;
         }
-        if (newly > 0) save();
+        if (newly > 0) { version++; save(); }
         return newly;
     }
 
@@ -62,7 +65,7 @@ public class ExportedStore {
             for (String key : ExportedIds.gifKeys(item)) ids.add(key);
             if (!was) newly++;
         }
-        if (newly > 0) save();
+        if (newly > 0) { version++; save(); }
         return newly;
     }
 

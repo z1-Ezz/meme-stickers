@@ -13,7 +13,7 @@ import java.util.Set;
  * sin ninguna en color mezclada. El conteo visible es exacto:
  * si hay 5 exportadas que pasan el filtro de día, se ven 5.
  *
- * El filtrado por día y el de exportadas se aplican juntos.
+ * Sin filtro por fecha (v1.9.0): se ve todo lo del origen elegido.
  *
  * Solo stickers (pines e imágenes locales): en modo GIF no hay
  * globito, los GIF exportados siguen en gris y la pulsación larga
@@ -34,39 +34,27 @@ public final class PinVisibility {
     /** Resultado del filtrado: visibles + cuántas exportadas se ocultan. */
     public static final class Result {
         public final List<Pin> visible = new ArrayList<>();
-        /** Exportadas que pasan el filtro de día pero no se ven. */
+        /** Exportadas que no se ven en el feed normal. */
         public int hiddenExported = 0;
-        /** Exportadas que pasan el filtro de día (se vean o no). */
+        /** Exportadas totales (se vean o no). */
         public int exportedInFilter = 0;
-        /** No exportadas que pasan el filtro de día. */
+        /** No exportadas totales. */
         public int nonExportedInFilter = 0;
     }
 
-    /**
-     * @param all            pines ya deduplicados y ordenados
-     * @param exportedIds    registro de exportados (claves ExportedIds)
-     * @param onlyExported   true si el filtro exclusivo está activo
-     * @param filter         0 todo, 1 hoy, 2 ayer, 3 últimos 7 días
-     * @param todayStart     inicio de hoy (epoch ms)
-     */
     public static Result filter(List<Pin> all, Set<String> exportedIds,
-                                boolean onlyExported, int filter,
-                                long todayStart) {
+                                boolean onlyExported) {
+        return filter(all, exportedIds, onlyExported, null);
+    }
+
+    /** Como filter, excluyendo además claves eliminadas del feed. */
+    public static Result filter(List<Pin> all, Set<String> exportedIds,
+                                boolean onlyExported, Set<String> hiddenKeys) {
         Result r = new Result();
         if (all == null) return r;
-        long yesterdayStart = todayStart - 86400000L;
-        long weekStart = todayStart - 6L * 86400000L;
         for (Pin p : all) {
             if (p == null) continue;
-            boolean inDay;
-            switch (filter) {
-                case 1: inDay = p.createdAt >= todayStart; break;
-                case 2: inDay = p.createdAt >= yesterdayStart
-                        && p.createdAt < todayStart; break;
-                case 3: inDay = p.createdAt >= weekStart; break;
-                default: inDay = true;
-            }
-            if (!inDay) continue;
+            if (hiddenKeys != null && hiddenKeys.contains(p.key())) continue;
             boolean exported = ExportedIds.isExported(
                     exportedIds, ExportedIds.pinKeys(p));
             if (exported) {

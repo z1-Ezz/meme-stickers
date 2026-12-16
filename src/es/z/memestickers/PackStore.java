@@ -44,13 +44,24 @@ public class PackStore {
 
     public File packDir(String id) { return new File(root, sanitizeId(id)); }
 
+    /**
+     * Id único por paquete: en carpeta mixta se crean dos seguidos
+     * (estático y animado, mismo nombre) y no pueden compartir carpeta
+     * aunque caigan en el mismo milisegundo.
+     */
+    private static String newPackId() {
+        return I18n.t("pack_") + Long.toString(System.currentTimeMillis(), 36)
+                + I18n.t("_")
+                + Integer.toString((int) (Math.random() * 1679616), 36);
+    }
+
     public static String sanitizeId(String id) {
         return id == null ? I18n.t("") : id.replaceAll(I18n.t("[^A-Za-z0-9_]"), I18n.t("_"));
     }
 
     /** Crea el paquete a partir de los bitmaps ya descargados. */
     public Pack createPack(String name, List<Bitmap> bitmaps) throws Exception {
-        String id = I18n.t("pack_") + Long.toString(System.currentTimeMillis(), 36);
+        String id = newPackId();
         File dir = packDir(id);
         //noinspection ResultOfMethodCallIgnored
         dir.mkdirs();
@@ -82,7 +93,7 @@ public class PackStore {
      */
     public Pack createAnimatedPack(String name, List<File> animatedWebps,
                                    Bitmap traySource) throws Exception {
-        String id = I18n.t("pack_") + Long.toString(System.currentTimeMillis(), 36);
+        String id = newPackId();
         File dir = packDir(id);
         //noinspection ResultOfMethodCallIgnored
         dir.mkdirs();
@@ -91,8 +102,10 @@ public class PackStore {
         pack.name = name;
         pack.animated = true;
         for (int i = 0; i < animatedWebps.size(); i++) {
+            byte[] bytes = java.nio.file.Files.readAllBytes(animatedWebps.get(i).toPath());
+            if (!WebpMuxer.isAnimatedWebp(bytes)) throw new Exception("webp no animado");
             String fileName = String.format(Locale.US, I18n.t("%02d.webp"), i + 1);
-            copyFile(animatedWebps.get(i), new File(dir, fileName));
+            write(new File(dir, fileName), bytes);
             pack.files.add(fileName);
             pack.emojis.add(I18n.t("😂"));
         }

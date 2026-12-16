@@ -3,7 +3,12 @@ package es.z.memestickers;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.media.MediaExtractor;
+import android.media.MediaFormat;
 import android.media.MediaMetadataRetriever;
+import android.media.MediaMuxer;
+import java.nio.ByteBuffer;
+import android.os.Build;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -36,7 +41,11 @@ public class GifImporter {
 
     /** Error con mensaje listo para enseñar en español. */
     public static class ImportException extends Exception {
+        public String diagnostic;
         public ImportException(String message) { super(message); }
+        public ImportException(String message, String diagnostic) {
+            super(message); this.diagnostic = diagnostic;
+        }
     }
 
     public static class Result {
@@ -75,9 +84,12 @@ public class GifImporter {
             return result;
         }
         String mediaUrl = url;
+        long durationHintMs = 0;
         if (LinkParser.directKind(url) == LinkParser.KIND_X_STATUS) {
             if (progress != null) progress.onProgress(I18n.t("Resolviendo el enlace de X…"));
-            mediaUrl = resolveX(LinkParser.statusId(url));
+            LinkParser.Variant resolved = resolveX(LinkParser.statusId(url));
+            mediaUrl = resolved.url;
+            durationHintMs = resolved.durationMs;
         }
         if (progress != null) progress.onProgress(I18n.t("Descargando el GIF…"));
         byte[] data = download(mediaUrl);
@@ -86,7 +98,7 @@ public class GifImporter {
             // Quizá una página con og:video o un acortador que aterriza en HTML.
             String nested = scrapePageForVideo(data);
             if (nested != null) {
-                data = download(nested);
+                data = download(LinkParser.normalizeUrl(nested));
                 kind = LinkParser.sniffKind(data);
             }
         }
@@ -96,7 +108,7 @@ public class GifImporter {
                             + I18n.t("Prueba con un post de X con GIF/vídeo o un enlace directo .gif/.mp4."));
         }
         if (progress != null) progress.onProgress(I18n.t("Convirtiendo a sticker animado…"));
-        return convertAndStore(url, data, kind);
+        return convertAndStore(url, data, kind, durationHintMs);
     }
 
     /**
@@ -126,12 +138,12 @@ public class GifImporter {
                     I18n.t("Ese archivo local no es un GIF ni un vídeo que pueda convertir."));
         }
         if (progress != null) progress.onProgress(I18n.t("Convirtiendo a sticker animado…"));
-        return convertAndStore(sourceKey, data, kind);
+        return convertAndStore(sourceKey, data, kind, 0);
     }
 
     // ---------- Resolución de Twitter/X (sin cuenta ni claves) ----------
 
-    private String resolveX(String statusId) throws ImportException {
+    private LinkParser.Variant resolveX(String statusId) throws ImportException {
         boolean sawTweetWithoutVideo = false;
         // 1) Endpoint syndication del widget oficial de X.
         try {
@@ -141,7 +153,7 @@ public class GifImporter {
                     StandardCharsets.UTF_8);
             LinkParser.Variant v = LinkParser.chooseVariant(
                     LinkParser.parseSyndicationVariants(json));
-            if (v != null) return v.url;
+            if (v != null) return v;
             if (json.contains(I18n.t("\"id_str\""))) sawTweetWithoutVideo = true;
         } catch (ImportException ignored) {
             // Siguiente vía.
@@ -153,7 +165,7 @@ public class GifImporter {
                     StandardCharsets.UTF_8);
             LinkParser.Variant v = LinkParser.chooseVariant(
                     LinkParser.parseFxTwitterVariants(json));
-            if (v != null) return v.url;
+            if (v != null) return v;
         } catch (ImportException ignored) {
             // Siguiente vía.
         }
@@ -163,7 +175,7 @@ public class GifImporter {
                     I18n.t("https://x.com/i/status/") + statusId), StandardCharsets.UTF_8);
             LinkParser.Variant v = LinkParser.chooseVariant(
                     LinkParser.scrapeVideoVariants(html));
-            if (v != null) return v.url;
+            if (v != null) return v;
         } catch (ImportException ignored) {
             // Sin más vías.
         }
@@ -188,7 +200,8 @@ public class GifImporter {
             Matcher m = Pattern.compile(
                     I18n.t("property=\"og:video(?::url)?\"\\s+content=\"([^\"]+)\""))
                     .matcher(html);
-            if (m.find()) return m.group(1).replace(I18n.t("&amp;"), I18n.t("&"));
+            if (m.find()) return LinkParser.normalizeUrl(
+                        m.group(1).replace(I18n.t("&amp;"), I18n.t("&")));
         } catch (Exception ignored) { }
         return null;
     }
@@ -196,7 +209,7 @@ public class GifImporter {
     // ---------- Descarga ----------
 
     private byte[] download(String url) throws ImportException {
-        String current = url;
+        String current = LinkParser.normalizeUrl(url);
         for (int hop = 0; hop < 6; hop++) {
             HttpURLConnection c = null;
             try {
@@ -259,18 +272,21 @@ public class GifImporter {
         int nativeFps();
         void stream(int fps, int box, long capMs, FrameConsumer consumer) throws Exception;
         void close();
+        default String diagnostic() { return null; }
     }
 
-    private Result convertAndStore(String sourceUrl, byte[] data, int kind)
+    private Result convertAndStore(String sourceUrl, byte[] data, int kind,
+                                   long durationHintMs)
             throws ImportException {
         FrameSource source = null;
         try {
             source = kind == LinkParser.KIND_GIF
                     ? new GifSource(data)
-                    : new VideoSource(data);
+                    : new VideoSource(data, durationHintMs);
             long srcDuration = source.durationMs();
             if (srcDuration <= 0) {
-                throw new ImportException(I18n.t("No he podido leer la duración de ese GIF/vídeo."));
+                throw new ImportException(I18n.t("No he podido leer la duración de ese GIF/vídeo ni sacar sus fotogramas. ")
+                        + I18n.t("Descárgalo y añádelo con ➕ como archivo, o prueba otro enlace."));
             }
             long capMs = Math.min(srcDuration, MAX_DURATION_MS);
             int[][] ladder = srcDuration <= 3000
@@ -314,8 +330,10 @@ public class GifImporter {
         final List<Integer> durations = new ArrayList<>();
         final long[] totalBytes = {0};
         final boolean[] alpha = {false};
+        final int[] framesSeen = {0};
         source.stream(fps, box, capMs, new FrameConsumer() {
             @Override public boolean accept(Bitmap canvas512, int durationMs) {
+                framesSeen[0]++;
                 if (poster[0] == null) {
                     poster[0] = Bitmap.createScaledBitmap(canvas512, 256, 256, true);
                 }
@@ -331,6 +349,16 @@ public class GifImporter {
                 return totalBytes[0] <= MAX_STICKER_BYTES;
             }
         });
+        if (chunks.isEmpty()) {
+            if (framesSeen[0] > 0) {
+                throw new ImportException(
+                        I18n.t("He sacado fotogramas pero no he podido codificarlos como sticker animado. ")
+                                + I18n.t("Prueba con otro enlace o añádelo con ➕ como archivo."));
+            }
+            throw new ImportException(I18n.t("No he podido sacar fotogramas de ese vídeo. ")
+                    + I18n.t("Descárgalo y añádelo con ➕ como archivo, o prueba otro enlace."),
+                    source.diagnostic());
+        }
         if (chunks.size() < 2) {
             throw new ImportException(
                     I18n.t("Eso no se mueve: parece una imagen fija, no un GIF. ")
@@ -418,26 +446,75 @@ public class GifImporter {
         private final MediaMetadataRetriever retriever;
         private final long duration;
         private final int rotation;
+        private final int nativeFps;
+        private final StringBuilder diag = new StringBuilder();
+        private VideoFrameDecoder.Mode preferredMode;
+        private File remuxedFile;
+        private final byte[] rawData;
 
-        VideoSource(byte[] data) throws Exception {
-            tempFile = File.createTempFile(I18n.t("gif-import"), I18n.t(".bin"), ctx.getCacheDir());
+        VideoSource(byte[] data, long durationHintMs) throws Exception {
+            // Extensión real, no .bin: con .bin Android a veces no lee
+            // metadatos (duración) de MP4 de X aunque el vídeo sea válido.
+            boolean webm = data.length > 4 && (data[0] & 0xFF) == 0x1A
+                    && (data[1] & 0xFF) == 0x45;
+            rawData = data;
+            tempFile = File.createTempFile("gif-import", webm ? ".webm" : ".mp4",
+                    ctx.getCacheDir());
             FileOutputStream out = new FileOutputStream(tempFile);
             out.write(data);
             out.close();
             retriever = new MediaMetadataRetriever();
-            retriever.setDataSource(tempFile.getAbsolutePath());
-            String dur = retriever.extractMetadata(
-                    MediaMetadataRetriever.METADATA_KEY_DURATION);
-            duration = dur == null ? 0 : Long.parseLong(dur);
-            String rot = retriever.extractMetadata(
-                    MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION);
-            rotation = rot == null ? 0 : Integer.parseInt(rot);
+            long found = 0;
+            int rotFound = 0;
+            try {
+                retriever.setDataSource(tempFile.getAbsolutePath());
+                found = parseLong(retriever.extractMetadata(
+                        MediaMetadataRetriever.METADATA_KEY_DURATION));
+                rotFound = (int) parseLong(retriever.extractMetadata(
+                        MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION));
+            } catch (Exception ignored) { }
+            // X declara durationMs=0 en GIF; el MP4 sí trae mvhd/mdhd/stts.
+            if (found <= 0) found = MediaDuration.mp4DurationMs(data);
+            if (found <= 0) found = extractorDurationMs(tempFile);
+            if (found <= 0) found = durationHintMs;
+            duration = found;
+            rotation = rotFound;
+            nativeFps = probeNativeFps(tempFile, duration);
+            diag.append("bytes=").append(data.length).append(" duration=").append(duration)
+                    .append(" fps=").append(nativeFps).append(" rot=").append(rotation)
+                    .append(" sdk=").append(Build.VERSION.SDK_INT).append("\n");
         }
 
-        @Override public long durationMs() { return duration; }
-
-        @Override public int nativeFps() {
+        private int probeNativeFps(File file, long durationMs) {
+            MediaExtractor ex = new MediaExtractor();
             try {
+                ex.setDataSource(file.getAbsolutePath());
+                for (int i = 0; i < ex.getTrackCount(); i++) {
+                    MediaFormat f = ex.getTrackFormat(i);
+                    String mime = f.getString(MediaFormat.KEY_MIME);
+                    if (mime == null || !mime.startsWith("video/")) continue;
+                    try {
+                        if (f.containsKey(MediaFormat.KEY_FRAME_RATE)) {
+                            int fps = f.getInteger(MediaFormat.KEY_FRAME_RATE);
+                            if (fps > 0) return fps;
+                        }
+                    } catch (Exception ignored) { }
+                    break;
+                }
+            } catch (Exception ignored) {
+            } finally {
+                ex.release();
+            }
+            try {
+                String count = retriever.extractMetadata(
+                        MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT);
+                if (count != null && durationMs > 0) {
+                    long frames = Long.parseLong(count.trim());
+                    if (frames > 0) {
+                        return Math.max(1, (int) Math.round(
+                                frames * 1000.0 / durationMs));
+                    }
+                }
                 String fps = retriever.extractMetadata(
                         MediaMetadataRetriever.METADATA_KEY_CAPTURE_FRAMERATE);
                 if (fps != null) {
@@ -448,12 +525,212 @@ public class GifImporter {
             return 15;
         }
 
+        private long parseLong(String v) {
+            try { return v == null ? 0 : Long.parseLong(v.trim()); }
+            catch (Exception e) { return 0; }
+        }
+
+        /** Última muestra de vídeo + intervalo medio, vía MediaExtractor. */
+        private long extractorDurationMs(File file) {
+            MediaExtractor ex = new MediaExtractor();
+            try {
+                ex.setDataSource(file.getAbsolutePath());
+                int track = -1;
+                for (int i = 0; i < ex.getTrackCount(); i++) {
+                    String mime = ex.getTrackFormat(i).getString(MediaFormat.KEY_MIME);
+                    if (mime != null && mime.startsWith("video/")) { track = i; break; }
+                }
+                if (track < 0) return 0;
+                try {
+                    long d = ex.getTrackFormat(track).getLong(MediaFormat.KEY_DURATION);
+                    if (d > 0) return d / 1000;
+                } catch (Exception ignored) { }
+                ex.selectTrack(track);
+                long first = -1, last = -1, prev = -1, gap = 0;
+                int samples = 0;
+                while (samples < 100000) {
+                    long t = ex.getSampleTime();
+                    if (t < 0) break;
+                    if (first < 0) first = t;
+                    if (prev >= 0 && t > prev) gap = t - prev;
+                    prev = t; last = t; samples++;
+                    if (!ex.advance()) break;
+                }
+                if (last < 0) return 0;
+                long spanUs = (last - Math.max(0, first)) + Math.max(gap, 40000);
+                return Math.max(1, spanUs / 1000);
+            } catch (Exception e) {
+                return 0;
+            } finally {
+                ex.release();
+            }
+        }
+
+        @Override public long durationMs() { return duration; }
+
+        @Override public int nativeFps() { return nativeFps; }
+
         @Override
-        public void stream(int fps, int box, long capMs, FrameConsumer consumer) {
-            long stepMs = Math.max(40, Math.round(1000.0 / fps));
+        public void stream(int fps, int box, long capMs,
+                           final FrameConsumer consumer) {
+            if (preferredMode != null) {
+                if (tryDecode(tempFile, preferredMode, fps, box, capMs, consumer)) return;
+                preferredMode = null;
+            }
+            VideoFrameDecoder.Mode[] modes = {VideoFrameDecoder.Mode.SOFTWARE,
+                    VideoFrameDecoder.Mode.SURFACE, VideoFrameDecoder.Mode.BYTEBUFFER};
+            // Primero sin MediaExtractor: en Pixel SDK37 el extractor no
+            // ve pista de vídeo en el GIF de X; parseamos muestras MP4.
+            for (VideoFrameDecoder.Mode mode : modes)
+                if (tryDecodeRaw(mode, fps, box, capMs, consumer)) return;
+            for (VideoFrameDecoder.Mode mode : modes)
+                if (tryDecode(tempFile, mode, fps, box, capMs, consumer)) return;
+            // Remux sin edit-list, PTS normalizados, y reintento completo.
+            File remux = remux();
+            if (remux != null) {
+                for (VideoFrameDecoder.Mode mode : modes)
+                    if (tryDecode(remux, mode, fps, box, capMs, consumer)) return;
+            }
+            if (streamViaRetrieverBatch(fps, box, capMs, consumer)) return;
+            streamViaRetriever(fps, box, capMs, consumer);
+        }
+        private File remux() {
+            if (remuxedFile != null) return remuxedFile;
+            MediaExtractor ex = new MediaExtractor(); MediaMuxer mux = null;
+            try {
+                ex.setDataSource(tempFile.getAbsolutePath());
+                int track=-1; MediaFormat fmt=null;
+                for(int i=0;i<ex.getTrackCount();i++){MediaFormat f=ex.getTrackFormat(i);
+                    String m=f.getString(MediaFormat.KEY_MIME);
+                    if((m!=null&&m.startsWith("video/"))||f.containsKey(MediaFormat.KEY_WIDTH)||f.containsKey("csd-0")){track=i;fmt=f;if(m!=null&&m.startsWith("video/"))break;}}
+                if(track<0) return null;
+                ex.selectTrack(track);
+                remuxedFile = File.createTempFile("gif-remux",".mp4",ctx.getCacheDir());
+                mux = new MediaMuxer(remuxedFile.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+                int outTrack = mux.addTrack(fmt); mux.start();
+                ByteBuffer buf = ByteBuffer.allocate(1024*1024);
+                android.media.MediaCodec.BufferInfo info = new android.media.MediaCodec.BufferInfo();
+                long first=-1; int n=0;
+                while(true){int size=ex.readSampleData(buf,0); if(size<0)break;
+                    long pts=ex.getSampleTime(); if(first<0)first=Math.max(0,pts);
+                    info.offset=0; info.size=size; info.presentationTimeUs=Math.max(0,pts-first);
+                    info.flags=(ex.getSampleFlags()&MediaExtractor.SAMPLE_FLAG_SYNC)!=0?1:0;
+                    mux.writeSampleData(outTrack,buf,info); n++; if(!ex.advance())break;}
+                diag.append("remux samples=").append(n).append("\n");
+                return n>1?remuxedFile:null;
+            } catch(Exception e){ diag.append("remux fallo ").append(e).append("\n"); return null; }
+            finally{ ex.release(); if(mux!=null)try{mux.stop();mux.release();}catch(Exception ignored){} }
+        }
+        private boolean streamViaRetrieverBatch(int fps,int box,long capMs,FrameConsumer consumer){
+            if(Build.VERSION.SDK_INT<31) return false;
+            try{
+                String c=retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT);
+                int count=c==null?0:Integer.parseInt(c.trim()); if(count<2||duration<=0)return false;
+                int want=(int)Math.min(count,Math.max(2,capMs/VideoSampling.stepMs(fps)));
+                int[] idx=new int[want]; for(int i=0;i<want;i++)idx[i]=(int)Math.round(i*(count-1)/(double)Math.max(1,want-1));
+                java.util.List<Bitmap> frames=retriever.getFramesAtIndex(0, Math.min(count, want*2));
+                diag.append("getFramesAtIndex=").append(frames==null?0:frames.size()).append("/").append(want).append("\n");
+                if(frames==null||frames.size()<2)return false;
+                long step=VideoSampling.stepMs(fps); int sent=0;
+                for(Bitmap frame:frames){ if(frame==null)continue;
+                    Bitmap canvas=toCanvas(frame,box); boolean keep=consumer.accept(canvas,(int)step);
+                    canvas.recycle(); frame.recycle(); sent++; if(!keep)break; }
+                return sent>=2;
+            }catch(Exception e){diag.append("getFramesAtIndex fallo ").append(e).append("\n");return false;}
+        }
+        @Override public String diagnostic() { return diag.toString(); }
+        private boolean tryDecodeRaw(VideoFrameDecoder.Mode mode,
+                int fps, int box, long capMs, final FrameConsumer consumer) {
+            return tryDecode(null, mode, fps, box, capMs, consumer);
+        }
+        private boolean tryDecode(File file, VideoFrameDecoder.Mode mode,
+                int fps, int box, long capMs, final FrameConsumer consumer) {
+            // Vía principal: decodificación secuencial MediaCodec, sin
+            // seeks. getFrameAtTime(OPTION_CLOSEST) devolvía null en
+            // todos los instantes del MP4 de un GIF de X (H.264 con
+            // B-frames, edit-list y DTS negativo) en el Pixel.
+            // Se retiene el primer fotograma hasta que llega el segundo:
+            // si la vía secuencial da <2, el respaldo no duplica nada.
+            final Bitmap[] pending = new Bitmap[1];
+            final int[] pendingDuration = new int[1];
+            final boolean[] flushed = new boolean[1];
+            try {
+                VideoFrameDecoder.Sink sink = 
+                        new VideoFrameDecoder.Sink() {
+                            @Override
+                            public boolean accept(Bitmap frame, int durationMs) {
+                                Bitmap canvas = toCanvas(frame, box);
+                                if (!flushed[0]) {
+                                    if (pending[0] == null) {
+                                        pending[0] = canvas;
+                                        pendingDuration[0] = durationMs;
+                                        return true;
+                                    }
+                                    flushed[0] = true;
+                                    boolean keep = consumer.accept(
+                                            pending[0], pendingDuration[0]);
+                                    pending[0].recycle();
+                                    pending[0] = null;
+                                    if (!keep) {
+                                        canvas.recycle();
+                                        return false;
+                                    }
+                                }
+                                boolean keep = consumer.accept(canvas, durationMs);
+                                canvas.recycle();
+                                return keep;
+                            }
+                        };
+                VideoFrameDecoder.Result decoded = file == null
+                        ? VideoFrameDecoder.decodeRaw(rawData, fps, box, capMs, rotation, sink, mode, diag)
+                        : VideoFrameDecoder.decode(file, fps, box, capMs, rotation, sink, mode, diag);
+                diag.append(file==null?"RAW ":"").append(mode).append(" emitted=").append(decoded.emitted).append("\n");
+                if (decoded.emitted >= 2 || decoded.aborted) { preferredMode = mode; return true; }
+            } catch (Exception e) {
+                diag.append(file==null?"RAW ":"").append(mode).append(" fallo ").append(e).append("\n");
+                if (flushed[0]) return true;
+            } finally {
+                if (pending[0] != null) {
+                    pending[0].recycle();
+                    pending[0] = null;
+                }
+            }
+            return false;
+        }
+
+
+        /** Respaldo: fotogramas sueltos por tiempo/índice. */
+        private void streamViaRetriever(int fps, int box, long capMs,
+                                        FrameConsumer consumer) {
+            long stepMs = VideoSampling.stepMs(fps);
+            int frameCount = 0;
+            try {
+                String count = retriever.extractMetadata(
+                        MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT);
+                if (count != null) frameCount = Integer.parseInt(count.trim());
+            } catch (Exception ignored) { }
+            int[] options = {
+                    MediaMetadataRetriever.OPTION_CLOSEST,
+                    MediaMetadataRetriever.OPTION_PREVIOUS_SYNC,
+                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                    MediaMetadataRetriever.OPTION_NEXT_SYNC};
             for (long t = 0; t < capMs; t += stepMs) {
-                Bitmap frame = retriever.getFrameAtTime(t * 1000,
-                        MediaMetadataRetriever.OPTION_CLOSEST);
+                Bitmap frame = null;
+                for (int option : options) {
+                    try {
+                        frame = retriever.getFrameAtTime(t * 1000, option);
+                    } catch (Exception ignored) { }
+                    if (frame != null) break;
+                }
+                if (frame == null && Build.VERSION.SDK_INT >= 31
+                        && frameCount > 0 && duration > 0) {
+                    try {
+                        int index = (int) Math.min(frameCount - 1,
+                                Math.round(t * (frameCount - 1)
+                                        / (double) duration));
+                        frame = retriever.getFrameAtIndex(index);
+                    } catch (Exception ignored) { }
+                }
                 if (frame == null) continue;
                 if (rotation == 90 || rotation == 180 || rotation == 270) {
                     android.graphics.Matrix m = new android.graphics.Matrix();
@@ -464,8 +741,10 @@ public class GifImporter {
                     frame = rotated;
                 }
                 long next = Math.min(t + stepMs, capMs);
-                boolean keepGoing = consumer.accept(toCanvas(frame, box),
+                Bitmap canvas = toCanvas(frame, box);
+                boolean keepGoing = consumer.accept(canvas,
                         (int) Math.max(20, next - t));
+                canvas.recycle();
                 frame.recycle();
                 if (!keepGoing) return;
             }
@@ -477,6 +756,7 @@ public class GifImporter {
             } catch (Exception ignored) { }
             //noinspection ResultOfMethodCallIgnored
             tempFile.delete();
+            if (remuxedFile != null) remuxedFile.delete();
         }
     }
 

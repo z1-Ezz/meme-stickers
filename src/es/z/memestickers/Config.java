@@ -6,8 +6,8 @@ package es.z.memestickers;
  * No hay tablero por defecto ni cuenta precargada: la primera vez la
  * app pide pegar el enlace de un tablero o iniciar sesión en Pinterest
  * para elegir uno, y lo elegido queda guardado en el móvil. La única
- * referencia a un tablero concreto es la muestra de la barra lateral
- * («Muestra»), que no se carga hasta que el usuario lo pide.
+ * referencia a un tablero concreto es «Sigue mi tablero de
+ * stickers» de la barra lateral, que solo se carga si el usuario lo toca.
  * La identidad pública es siempre «Z».
  */
 public final class Config {
@@ -34,17 +34,17 @@ public final class Config {
     public static final String PINTEREST_LOGIN_URL_ES =
             "https://es.pinterest.com/login/";
 
-    // --- Muestra de la barra lateral (no es un tablero por defecto) ---
+    // --- Tablero de Z en la barra lateral (no es un tablero por defecto) ---
 
-    /** Usuario del tablero de muestra «Muestra». */
-    public static final String EXAMPLE_USERNAME = "zz0ne";
+    /** Usuario del tablero de stickers de Z. */
+    public static final String Z_BOARD_USERNAME = "zz0ne";
 
-    /** Slug del tablero de muestra. */
-    public static final String EXAMPLE_SLUG = "meme_";
+    /** Slug del tablero de stickers de Z. */
+    public static final String Z_BOARD_SLUG = "meme_";
 
-    /** Enlace público del tablero de muestra, para mostrarlo tal cual. */
-    public static final String EXAMPLE_URL =
-            PINTEREST_BASE_URL + EXAMPLE_USERNAME + "/" + EXAMPLE_SLUG + "/";
+    /** Enlace público del tablero de Z, para seguirlo en Pinterest. */
+    public static final String Z_BOARD_URL =
+            PINTEREST_BASE_URL + Z_BOARD_USERNAME + "/" + Z_BOARD_SLUG + "/";
 
     /** Repositorio público (código abierto no comercial, firmado Z). */
     public static final String GITHUB_URL =
@@ -60,7 +60,20 @@ public final class Config {
     public static final String GITHUB_RELEASES_URL = GITHUB_URL + "/releases";
 
     /** Versión instalada (debe coincidir con versionName del manifest). */
-    public static final String VERSION_NAME = "1.7.0";
+    public static final String VERSION_NAME = "2.0.0";
+
+    /**
+     * Nombre de la versión 2.0, estilo nombres dulces de Android pero
+     * con un sticker del tablero meme_ de Z: «veido», visto/confirmado.
+     * Regla desde v1.9.0: cada versión nueva lleva nombre de un
+     * sticker de ese tablero, una sola palabra sin símbolos.
+     */
+    public static final String VERSION_CODENAME = "Veido";
+
+    /** «2.0.0 · Veido» para Ajustes, novedades y ayuda. */
+    public static String versionLabel() {
+        return VERSION_NAME + " · " + VERSION_CODENAME;
+    }
 
     /**
      * Última release pública en GitHub (API sin cuenta). La app la

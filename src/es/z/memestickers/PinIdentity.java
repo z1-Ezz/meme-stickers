@@ -40,6 +40,14 @@ public final class PinIdentity {
         return new ArrayList<>(keys);
     }
 
+    /** ¿Mismo pin por cualquier clave de identidad? */
+    public static boolean same(Pin a, Pin b) {
+        if (a == null || b == null) return false;
+        java.util.Set<String> ka = new java.util.HashSet<>(keys(a));
+        for (String k : keys(b)) if (ka.contains(k)) return true;
+        return false;
+    }
+
     /**
      * Clave principal estable para selección/UI. La imagen normalizada
      * manda sobre el id: si un pin llega primero sin id (RSS) y luego
